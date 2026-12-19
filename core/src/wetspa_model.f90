@@ -15,6 +15,8 @@ module wetspa_model
   use wetspa_processes, only: cell_params_t, cell_state_t, cell_fluxes_t, nan_memory_t, cell_step, &
     impervious_grid
   use wetspa_iuh, only: uh_set_t, build_cell_uh, build_river_uh
+  use wetspa_semi, only: semi_legacy_t, semi_legacy_state_t, semi_legacy_flux_t, legacy_mean_parameters, &
+    legacy_semi_setup, station_weights, subbasin_series, semi_legacy_step, MSP_N
   use wetspa_network, only: river_network_t, build_network
   use wetspa_io
   use wetspa_calendar, only: day_of_year, legacy_calendar_t
@@ -31,7 +33,16 @@ module wetspa_model
     type(cell_params_t), allocatable :: par(:)
     logical, allocatable :: converted(:)   !< counted in its subbasin (legacy rule)
     real(dp), allocatable :: init_sm(:)     !< initial soil moisture from moisture.asc (k_ss < 0)
+    real(dp), allocatable :: w(:)           !< grid cells represented (1; semi: cells of the subbasin)
+    integer, allocatable :: grid_sub(:, :)  !< semi: subbasin of each active grid cell, for the maps
   end type cells_t
+
+  !> Inputs of the semi-distributed model (model = 'semi').
+  type :: semi_inputs_t
+    logical :: on = .false.
+    real(dp), allocatable :: wp(:, :), we(:, :), wt(:, :)   !< station weights per subbasin
+    type(semi_legacy_t) :: legacy                           !< legacy-compatible mode only
+  end type semi_inputs_t
 
   type :: forcing_t
     integer :: nsteps = 0                            !< Nr; step 0 is a warm-up step without forcing
@@ -61,6 +72,7 @@ contains
     type(forcing_t) :: f
     type(uh_set_t) :: cell_uh, river_uh
     type(gauges_t) :: gauges
+    type(semi_inputs_t) :: semi
     logical, allocatable :: mask(:, :)
     integer :: nsubs, n_iuh_cells, nr, unit
     integer :: count0, count1, rate
@@ -83,21 +95,29 @@ contains
     call execute_command_line('mkdir -p "'//trim(cfg%output_dir)//'"')
     call say('WetSpa '//model_version//' - '//trim(cfg%title))
 
-    call load_cells(cfg, hdr, cells, mask, nsubs, cell_sub, kg_sub, n_iuh_cells, cell_uh, river_uh, gauges)
+    call load_cells(cfg, hdr, cells, mask, nsubs, cell_sub, kg_sub, n_iuh_cells, cell_uh, river_uh, gauges, semi)
     area = hdr%cellsize*hdr%cellsize
     if (cfg%legacy_compat) then
       area = real(int(hdr%cellsize)*int(hdr%cellsize), dp)   ! legacy read the cell size as an integer
     end if
     ! Divisor for catchment-average series: the legacy model used the number of IUH cells.
-    n_avg = real(merge(n_iuh_cells, cells%n, cfg%legacy_compat), dp)
+    if (cfg%legacy_compat) then
+      n_avg = real(n_iuh_cells, dp)
+    else
+      n_avg = sum(cells%w)
+    end if
 
     if (cfg%write_uh) then
       call write_uh_file(join_path(cfg%output_dir, 'uh_cell.txt'), cell_uh)
       call write_uh_file(join_path(cfg%output_dir, 'uh_river.txt'), river_uh)
     end if
-    call load_forcing(cfg, cells, f)
+    call load_forcing(cfg, cells, semi, f)
     nr = f%nsteps
-    write (msg, '(a,i0,a,i0,a,i0,a)') 'cells: ', cells%n, ', subbasins: ', nsubs, ', time steps: ', nr
+    if (semi%on) then
+      write (msg, '(a,i0,a,i0,a)') 'semi-distributed: ', nsubs, ' subbasins, time steps: ', nr, ' '
+    else
+      write (msg, '(a,i0,a,i0,a,i0,a)') 'cells: ', cells%n, ', subbasins: ', nsubs, ', time steps: ', nr
+    end if
     call say(msg)
 
     allocate (rain_h(0:nr), temp_h(0:nr), interc_h(0:nr), infil_h(0:nr), et_h(0:nr), perc_h(0:nr), &
@@ -108,8 +128,12 @@ contains
     allocate (nsm(max(cfg%nmaps, 1)), source=0)
     allocate (qs_g(0:nr, cfg%ngauges), qi_g(0:nr, cfg%ngauges), qg_g(0:nr, cfg%ngauges), source=0.0_dp)
 
-    call simulate_cells()
-    call groundwater_and_routing()
+    if (semi%on .and. cfg%legacy_compat) then
+      call simulate_semi_legacy()
+    else
+      call simulate_cells()
+      call groundwater_and_routing()
+    end if
     call write_outputs()
 
     call system_clock(count1)
@@ -118,6 +142,7 @@ contains
     write (unit, '(3a)') '  "model": "wetspa", "version": "', model_version, '",'
     write (unit, '(3a)') '  "title": "', trim(cfg%title), '",'
     write (unit, '(a,i0,a,i0,a,i0,a)') '  "cells": ', cells%n, ', "subbasins": ', nsubs, ', "time_steps": ', nr, ','
+    write (unit, '(3a)') '  "model": "', trim(cfg%model), '",'
     write (unit, '(a,i0,5a)') '  "dt_hours": ', cfg%dt, ', "routing": "', trim(cfg%routing), &
       '", "runoff_scheme": "', trim(cfg%runoff_scheme), '",'
     write (unit, '(3a,i0,a)') '  "legacy_compat": ', trim(merge('true ', 'false', cfg%legacy_compat)), &
@@ -194,14 +219,14 @@ contains
               do k = cell_uh%kmin(u), cell_uh%kmax(u)
                 nt = k + i + 1
                 if (nt <= nr) q_cell_s(nt) = q_cell_s(nt) + fx%surface_runoff/1000.0_dp &
-                  *cell_uh%ordinate(u, k)*area/cfg%dt_hours/3600.0_dp
+                  *cell_uh%ordinate(u, k)*area*cells%w(c)/cfg%dt_hours/3600.0_dp
               end do
             end if
             if (fx%interflow > 0.0_dp) then
               do k = cell_uh%kmin(u), cell_uh%kmax(u)
                 nt = k + i + 1
                 if (nt <= nr) q_cell_i(nt) = q_cell_i(nt) + fx%interflow/1000.0_dp &
-                  *cell_uh%ordinate(u, k)*area/cfg%dt_hours/3600.0_dp
+                  *cell_uh%ordinate(u, k)*area*cells%w(c)/cfg%dt_hours/3600.0_dp
               end do
             end if
             ! Legacy bug: on frozen steps the routed flow arriving at step i was skipped
@@ -216,19 +241,21 @@ contains
               end if
             end if
 
-            ! catchment averages (mm)
-            rain_h(i) = rain_h(i) + f%p(cells%ip(c), i)/n_avg
-            if (f%has_temp) temp_h(i) = temp_h(i) + temp/n_avg
-            interc_h(i) = interc_h(i) + fx%interception/n_avg
-            sm_h(i) = sm_h(i) + st%soil_moisture/n_avg
-            infil_h(i) = infil_h(i) + fx%infiltration/n_avg
-            et_h(i) = et_h(i) + fx%actual_et/n_avg
-            rs_h(i) = rs_h(i) + fx%surface_runoff/n_avg
-            ri_h(i) = ri_h(i) + fx%interflow/n_avg
-            ! subbasin averages (mm) feeding the groundwater reservoirs
-            perc_s(i, ws) = perc_s(i, ws) + fx%percolation/cell_sub(ws)
-            pet_s(i, ws) = pet_s(i, ws) + pet*cfg%params%k_ep/cell_sub(ws)
-            et_s(i, ws) = et_s(i, ws) + fx%actual_et/cell_sub(ws)
+            ! catchment averages (mm); w = grid cells this cell stands for
+            associate (w => cells%w(c))
+              rain_h(i) = rain_h(i) + f%p(cells%ip(c), i)*w/n_avg
+              if (f%has_temp) temp_h(i) = temp_h(i) + temp*w/n_avg
+              interc_h(i) = interc_h(i) + fx%interception*w/n_avg
+              sm_h(i) = sm_h(i) + st%soil_moisture*w/n_avg
+              infil_h(i) = infil_h(i) + fx%infiltration*w/n_avg
+              et_h(i) = et_h(i) + fx%actual_et*w/n_avg
+              rs_h(i) = rs_h(i) + fx%surface_runoff*w/n_avg
+              ri_h(i) = ri_h(i) + fx%interflow*w/n_avg
+              ! subbasin averages (mm) feeding the groundwater reservoirs
+              perc_s(i, ws) = perc_s(i, ws) + fx%percolation*w/cell_sub(ws)
+              pet_s(i, ws) = pet_s(i, ws) + pet*cfg%params%k_ep*w/cell_sub(ws)
+              et_s(i, ws) = et_s(i, ws) + fx%actual_et*w/cell_sub(ws)
+            end associate
 
             do m = 1, cfg%nmaps
               if (f%stamp(i) < cfg%maps(m)%t_start .or. f%stamp(i) > cfg%maps(m)%t_end) cycle
@@ -261,6 +288,77 @@ contains
         call say(msg)
       end if
     end subroutine simulate_cells
+
+    !> Legacy-compatible semi-distributed model (WetSpa_SemiDist.f90): subbasin by
+    !> subbasin, with its groundwater reservoir inside the time loop.
+    subroutine simulate_semi_legacy()
+      type(semi_legacy_state_t) :: st
+      type(semi_legacy_flux_t) :: fx
+      real(dp), allocatable :: qs_sub(:), qi_sub(:), qg_sub(:), qsr_sub(:), qir_sub(:)
+      real(dp) :: temp, wgt
+      integer :: s, j, k, nt
+
+      allocate (qs_sub(0:nr), qi_sub(0:nr), qg_sub(0:nr), qsr_sub(0:nr), qir_sub(0:nr))
+      associate (sl => semi%legacy)
+        do s = 1, nsubs
+          st = semi_legacy_state_t(ss=sl%init_ss(s), gt=cfg%params%g0)
+          qs_sub = 0.0_dp; qi_sub = 0.0_dp; qg_sub = 0.0_dp; qsr_sub = 0.0_dp; qir_sub = 0.0_dp
+          wgt = sl%weight(s)
+          do j = 1, nr
+            temp = 0.0_dp
+            if (f%has_temp) temp = f%t(s, j)
+            call semi_legacy_step(sl, s, cfg%params, cfg%dt_hours, f%doy(j), f%p(s, j), f%e(s, j), temp, st, fx)
+
+            rain_h(j) = rain_h(j) + f%p(s, j)*wgt
+            if (f%has_temp) temp_h(j) = temp_h(j) + temp*wgt
+            interc_h(j) = interc_h(j) + fx%interc*wgt
+            sm_h(j) = sm_h(j) + st%ss*wgt
+            infil_h(j) = infil_h(j) + fx%infil*wgt
+            et_h(j) = et_h(j) + (fx%ei + fx%ed + fx%es + fx%eg)*wgt
+            perc_h(j) = perc_h(j) + fx%perco*wgt
+            rs_h(j) = rs_h(j) + fx%rs*wgt
+            ri_h(j) = ri_h(j) + fx%ri*wgt
+            rg_h(j) = rg_h(j) + fx%rg*wgt
+            gt_h(j) = gt_h(j) + st%gt*wgt
+
+            ! subbasin IUH (one step delay), groundwater through the river IUH
+            if (fx%rs > 0.0_dp) then
+              do k = cell_uh%kmin(s), cell_uh%kmax(s)
+                nt = k + j + 1
+                if (nt > nr) exit
+                qs_sub(nt) = qs_sub(nt) + fx%rs/1000.0_dp*cell_uh%ordinate(s, k)*sl%area(s)/cfg%dt_hours/3600.0_dp
+              end do
+            end if
+            if (fx%ri > 0.0_dp) then
+              do k = cell_uh%kmin(s), cell_uh%kmax(s)
+                nt = k + j + 1
+                if (nt > nr) exit
+                qi_sub(nt) = qi_sub(nt) + fx%ri/1000.0_dp*cell_uh%ordinate(s, k)*sl%area(s)/cfg%dt_hours/3600.0_dp
+              end do
+            end if
+            do k = river_uh%kmin(s), river_uh%kmax(s)
+              nt = k + j
+              if (nt > nr) exit
+              qg_sub(nt) = qg_sub(nt) + fx%qg*river_uh%ordinate(s, k)
+            end do
+            if (cfg%routing == 'river') then
+              do k = river_uh%kmin(s), river_uh%kmax(s)
+                nt = k + j
+                if (nt > nr) exit
+                qsr_sub(nt) = qsr_sub(nt) + qs_sub(j)*river_uh%ordinate(s, k)
+                qir_sub(nt) = qir_sub(nt) + qi_sub(j)*river_uh%ordinate(s, k)
+              end do
+              qs(j) = qs(j) + qsr_sub(j)
+              qi(j) = qi(j) + qir_sub(j)
+            else
+              qs(j) = qs(j) + qs_sub(j)
+              qi(j) = qi(j) + qi_sub(j)
+            end if
+            qg(j) = qg(j) + qg_sub(j)
+          end do
+        end do
+      end associate
+    end subroutine simulate_semi_legacy
 
     real(dp) function initial_moisture(c) result(sm)
       integer, intent(in) :: c
@@ -396,6 +494,15 @@ contains
       end if
 
       if (cfg%nmaps > 0) call execute_command_line('mkdir -p "'//trim(join_path(cfg%output_dir, 'maps'))//'"')
+      if (allocated(cells%grid_sub) .and. cfg%nmaps > 0) then
+        ! semi: every grid cell gets the value of its subbasin (kept at one cell of it)
+        do g = 1, size(cells%grid_sub, 2)
+          do i = 1, size(cells%grid_sub, 1)
+            if (cells%grid_sub(i, g) > 0) maps(i, g, 1:cfg%nmaps) = &
+              maps(cells%row(cells%grid_sub(i, g)), cells%col(cells%grid_sub(i, g)), 1:cfg%nmaps)
+          end do
+        end do
+      end if
       do m = 1, cfg%nmaps
         write (suffix, '(i0)') cfg%maps(m)%seq
         path = join_path(join_path(cfg%output_dir, 'maps'), trim(MAP_NAMES(cfg%maps(m)%var))//'_'//trim(suffix)//'.asc')
@@ -459,7 +566,7 @@ contains
   !-----------------------------------------------------------------------------------
   !> Read the grids, convert parameters to model units, select the active cells and
   !> build the unit hydrographs.
-  subroutine load_cells(cfg, hdr, cells, mask, nsubs, cell_sub, kg_sub, n_iuh_cells, cell_uh, river_uh, gauges)
+  subroutine load_cells(cfg, hdr, cells, mask, nsubs, cell_sub, kg_sub, n_iuh_cells, cell_uh, river_uh, gauges, semi)
     type(config_t), intent(in) :: cfg
     type(grid_header_t), intent(out) :: hdr
     type(cells_t), intent(out) :: cells
@@ -469,6 +576,7 @@ contains
     real(dp), allocatable, intent(out) :: kg_sub(:)
     type(uh_set_t), intent(out) :: cell_uh, river_uh
     type(gauges_t), intent(out) :: gauges
+    type(semi_inputs_t), intent(out) :: semi
 
     real(dp), allocatable :: ws(:, :), runoff(:, :), fc(:, :), por(:, :), cond(:, :), pidx(:, :), dep(:, :), &
       imax(:, :), imin(:, :), res(:, :), root(:, :), slope(:, :), wilt(:, :), tp(:, :), te(:, :), tt(:, :), &
@@ -476,7 +584,9 @@ contains
     type(grid_header_t) :: h
     logical, allocatable :: iuh_active(:, :), converted(:, :)
     integer, allocatable :: iuh_index(:, :)
-    real(dp), allocatable :: slope_sub(:), k_imp_cell(:, :)
+    real(dp), allocatable :: slope_sub(:), k_imp_cell(:, :), msp(:, :), moist_sum(:)
+    integer, allocatable :: msp_cells(:)
+    type(uh_set_t) :: sub_uh
     real(dp) :: slope_tot
     integer :: i, j, c, nlink
     character(len=MAX_PATH) :: d
@@ -525,6 +635,23 @@ contains
     if (nsubs < 1) call fail('watershed.asc has no subbasin ids > 0')
     nlink = count(link > 0.0_dp)
 
+    semi%on = cfg%model == 'semi'
+    if (semi%on .and. cfg%legacy_compat) then
+      ! Mean_SP.f90 works on the grids before any unit conversion.
+      allocate (msp(nsubs, MSP_N), moist_sum(nsubs), source=0.0_dp)
+      allocate (msp_cells(nsubs))
+      call legacy_mean_parameters(ws, runoff, slope, cond, por, fc, pidx, wilt, res, imax, imin, dep, root, &
+        hdr%cellsize, nsubs, msp, msp_cells)
+      if (cfg%params%k_ss < 0.0_dp) then
+        do j = 1, hdr%ncols
+          do i = 1, hdr%nrows
+            if (ws(i, j) > 0.0_dp .and. moist(i, j) > 0.0_dp) &
+              moist_sum(nint(ws(i, j))) = moist_sum(nint(ws(i, j))) + moist(i, j)
+          end do
+        end do
+      end if
+    end if
+
     ! ---- unit conversions (legacy rules) -------------------------------------------
     ! Soil water contents become mm over the root depth, conductivity mm per time step,
     ! slope m/m. Only cells inside a subbasin with a root zone and a runoff coefficient
@@ -555,7 +682,13 @@ contains
     ! ---- unit hydrographs ----------------------------------------------------------
     iuh_active = ws > 0.0_dp .and. runoff >= 0.0_dp .and. t0 >= 0.0_dp
     n_iuh_cells = count(iuh_active)
-    call build_cell_uh(iuh_active, t0, dl, cfg%dt, nlink, cfg%legacy_compat, cell_uh)
+    if (semi%on) then
+      ! subbasin IUHs: cell IUHs weighted by runoff coefficient (legacy UH_Sub_h/s.txt)
+      call build_cell_uh(iuh_active, t0, dl, cfg%dt, nlink, cfg%legacy_compat, cell_uh, &
+        sub=nint(ws), weight=runoff, nsubs=nsubs, sub_uh=sub_uh)
+    else
+      call build_cell_uh(iuh_active, t0, dl, cfg%dt, nlink, cfg%legacy_compat, cell_uh)
+    end if
     call build_river_uh(nint(link), t0h, dlh, nsubs, cfg%dt, cfg%legacy_compat, river_uh)
     allocate (iuh_index(hdr%nrows, hdr%ncols), source=0)
     c = 0
@@ -572,6 +705,7 @@ contains
       por >= 0.0_dp .and. root >= 0.0_dp .and. cond >= 0.0_dp .and. res >= 0.0_dp .and. pidx >= 0.0_dp
     cells%n = count(mask)
     if (cells%n == 0) call fail('no active cells: check watershed.asc and the parameter grids')
+    allocate (cells%w(cells%n), source=1.0_dp)
     allocate (cells%row(cells%n), cells%col(cells%n), cells%sub(cells%n), cells%ip(cells%n), &
       cells%ie(cells%n), cells%it(cells%n), cells%uh(cells%n), cells%par(cells%n), cells%converted(cells%n))
     if (cfg%params%k_ss < 0.0_dp) allocate (cells%init_sm(cells%n))
@@ -626,9 +760,90 @@ contains
       kg_sub(i) = cfg%params%kg*slope_sub(i)/slope_tot   ! steeper subbasins drain faster
     end do
 
+    if (semi%on) call make_semi()
     if (cfg%ngauges > 0) call build_gauges()
 
   contains
+
+    !> Semi-distributed model: one cell per subbasin, with the subbasin IUH and
+    !> station weights for subbasin forcing.
+    subroutine make_semi()
+      type(cells_t) :: agg
+      real(dp), allocatable :: sm_sum(:)
+      logical, allocatable :: valid(:, :)
+      integer :: np, ne, nt
+      integer :: cs
+
+      if (cfg%legacy_compat) then
+        ! RelDir_VMM_Subbasins_P_PET_T.f90: cells with subbasin, P and PET station codes
+        valid = ws > 0.0_dp .and. tp > 0.0_dp .and. te > 0.0_dp
+        np = nint(maxval(tp, mask=ws > 0.0_dp)); ne = nint(maxval(te, mask=ws > 0.0_dp)); nt = 1
+        if (snow) nt = nint(maxval(tt, mask=ws > 0.0_dp))
+        call legacy_semi_setup(cfg%params, cfg%dt_hours, msp, hdr%cellsize, moist_sum, semi%legacy)
+      else
+        valid = mask
+        np = maxval(cells%ip); ne = maxval(cells%ie); nt = maxval(cells%it)
+      end if
+      allocate (semi%wp(nsubs, np), semi%we(nsubs, ne), semi%wt(nsubs, nt))
+      call station_weights(ws, tp, valid, nsubs, np, cfg%legacy_compat, semi%wp)
+      call station_weights(ws, te, valid, nsubs, ne, cfg%legacy_compat, semi%we)
+      if (snow) then
+        call station_weights(ws, tt, valid, nsubs, nt, cfg%legacy_compat, semi%wt)
+      else
+        semi%wt = 1.0_dp
+      end if
+
+      ! one cell per subbasin: mean parameters of its cells (corrected mode; the legacy
+      ! model keeps its own parameters in semi%legacy)
+      agg%n = nsubs
+      allocate (agg%row(nsubs), agg%col(nsubs), agg%sub(nsubs), agg%ip(nsubs), agg%ie(nsubs), agg%it(nsubs), &
+        agg%uh(nsubs), source=0)
+      allocate (agg%par(nsubs), agg%converted(nsubs), agg%w(nsubs))
+      allocate (sm_sum(nsubs), source=0.0_dp)
+      if (cfg%params%k_ss < 0.0_dp) allocate (agg%init_sm(nsubs))
+      agg%par = cell_params_t()
+      agg%w = 0.0_dp
+      do cs = cells%n, 1, -1      ! backwards, so that row/col end at the first cell
+        associate (s => cells%sub(cs), a => agg%par(cells%sub(cs)), p => cells%par(cs))
+          agg%row(s) = cells%row(cs); agg%col(s) = cells%col(cs)
+          agg%w(s) = agg%w(s) + 1.0_dp
+          a%runoff_co = a%runoff_co + p%runoff_co
+          a%field_capacity = a%field_capacity + p%field_capacity
+          a%porosity = a%porosity + p%porosity
+          a%wilting = a%wilting + p%wilting
+          a%residual = a%residual + p%residual
+          a%conductivity = a%conductivity + p%conductivity
+          a%pore_index = a%pore_index + p%pore_index
+          a%depression = a%depression + p%depression
+          a%interc_min = a%interc_min + p%interc_min
+          a%interc_max = a%interc_max + p%interc_max
+          a%slope = a%slope + p%slope
+          a%k_imp = a%k_imp + p%k_imp
+          if (cfg%params%k_ss < 0.0_dp) sm_sum(s) = sm_sum(s) + max(0.0_dp, cells%init_sm(cs))
+        end associate
+      end do
+      do cs = 1, nsubs
+        if (agg%w(cs) <= 0.0_dp) then
+          write (msg, '(a,i0,a)') 'subbasin ', cs, ' has no active cells'
+          call fail(msg)
+        end if
+        associate (a => agg%par(cs), n => agg%w(cs))
+          a%runoff_co = a%runoff_co/n; a%field_capacity = a%field_capacity/n; a%porosity = a%porosity/n
+          a%wilting = a%wilting/n; a%residual = a%residual/n; a%conductivity = a%conductivity/n
+          a%pore_index = a%pore_index/n; a%depression = a%depression/n; a%interc_min = a%interc_min/n
+          a%interc_max = a%interc_max/n; a%slope = a%slope/n; a%k_imp = a%k_imp/n
+        end associate
+        if (cfg%params%k_ss < 0.0_dp) agg%init_sm(cs) = sm_sum(cs)/agg%w(cs)
+        agg%sub(cs) = cs; agg%ip(cs) = cs; agg%ie(cs) = cs; agg%it(cs) = cs; agg%uh(cs) = cs
+        agg%converted(cs) = .true.
+      end do
+      allocate (agg%grid_sub(hdr%nrows, hdr%ncols), source=0)
+      do cs = 1, cells%n
+        agg%grid_sub(cells%row(cs), cells%col(cs)) = cells%sub(cs)
+      end do
+      cells = agg
+      cell_uh = sub_uh
+    end subroutine make_semi
 
     !> Unit hydrographs from every upstream subbasin to each gauge. Travel times to a
     !> gauge are those to the catchment outlet minus those of the gauge cell: the mean
@@ -657,30 +872,54 @@ contains
   end subroutine load_cells
 
   !> Read precipitation, PET, temperature and observed discharge.
-  subroutine load_forcing(cfg, cells, f)
+  subroutine load_forcing(cfg, cells, semi, f)
     type(config_t), intent(in) :: cfg
     type(cells_t), intent(in) :: cells
+    type(semi_inputs_t), intent(in) :: semi
     type(forcing_t), intent(out) :: f
     type(station_series_t) :: s
     type(legacy_calendar_t) :: cal
-    integer :: nr, i
+    real(dp), allocatable :: sub_series(:, :)
+    integer :: nr, i, np, ne, nt
 
-    call read_station_series(cfg%precip_file, maxval(cells%ip), s)
+    if (semi%on) then
+      np = size(semi%wp, 2); ne = size(semi%we, 2); nt = size(semi%wt, 2)
+    else
+      np = maxval(cells%ip); ne = maxval(cells%ie); nt = maxval(cells%it)
+    end if
+    call read_station_series(cfg%precip_file, np, s)
     nr = s%nsteps
     f%nsteps = nr
     allocate (f%year(0:nr), f%month(0:nr), f%day(0:nr), f%doy(0:nr), f%hour(0:nr), f%stamp(0:nr))
-    allocate (f%p(maxval(cells%ip), 0:nr), f%e(maxval(cells%ie), 0:nr), f%t(maxval(cells%it), 0:nr), source=0.0_dp)
+    allocate (f%p(np, 0:nr), f%e(ne, 0:nr), f%t(nt, 0:nr), source=0.0_dp)
     allocate (f%qobs(0:nr), source=0.0_dp)
     ! step 0 is a warm-up step without forcing, dated 1900-01-01 as in the legacy model
     f%year(0) = 1900; f%month(0) = 1; f%day(0) = 1; f%hour(0) = 0.0_dp; f%doy(0) = 0
     f%year(1:) = s%year; f%month(1:) = s%month; f%day(1:) = s%day; f%hour(1:) = s%hour
     f%p(:, 1:) = s%values
-    call read_station_series(cfg%pet_file, maxval(cells%ie), s, nr)
+    call read_station_series(cfg%pet_file, ne, s, nr)
     f%e(:, 1:) = s%values
     if (cfg%params%k_snow >= 0.0_dp) then
-      call read_station_series(cfg%temp_file, maxval(cells%it), s, nr)
+      call read_station_series(cfg%temp_file, nt, s, nr)
       f%t(:, 1:) = s%values
       f%has_temp = .true.
+    end if
+    if (semi%on) then
+      ! Subbasin series, weighted by Thiessen polygons; the legacy rounding is that of
+      ! Subbasin_P.txt (F9.3), Subbasin_pET.txt (F9.4) and Subbasin_T.txt (F9.2).
+      allocate (sub_series(cells%n, 0:nr))
+      call subbasin_series(f%p, semi%wp, cfg%legacy_compat, .true., '(f9.3)', sub_series)
+      call move_alloc(sub_series, f%p)
+      allocate (sub_series(cells%n, 0:nr))
+      call subbasin_series(f%e, semi%we, cfg%legacy_compat, .true., '(f9.4)', sub_series)
+      call move_alloc(sub_series, f%e)
+      allocate (sub_series(cells%n, 0:nr))
+      if (f%has_temp) then
+        call subbasin_series(f%t, semi%wt, cfg%legacy_compat, .false., '(f9.2)', sub_series)
+      else
+        sub_series = 0.0_dp
+      end if
+      call move_alloc(sub_series, f%t)
     end if
     if (len_trim(cfg%obs_discharge_file) > 0) then
       call read_station_series(cfg%obs_discharge_file, 1, s, nr)

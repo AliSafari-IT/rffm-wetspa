@@ -4,7 +4,7 @@
 !>
 !>   &run
 !>     grid_dir = 'grids', precip_file = 'P.txt', pet_file = 'PET.txt',
-!>     output_dir = 'out', dt_hours = 24, routing = 'river'
+!>     output_dir = 'out', dt_hours = 24, routing = 'river', model = 'distributed'
 !>   /
 !>   &parameters
 !>     ki = 1.545, kg = 0.0131, k_ss = 1.019, k_ep = 1.182, g0 = 8.66, g_max = 390.3,
@@ -58,6 +58,10 @@ module wetspa_config
     !> 'outlet': cell IUH straight to the catchment outlet (T0_h, delta_h; legacy choice 1)
     !> 'river' : cell IUH to the subbasin river, then river IUH (T0_s, delta_s; legacy choice 2)
     character(len=16) :: routing = 'river'
+    !> 'distributed': every grid cell is simulated (fully distributed WetSpa)
+    !> 'semi'       : one lumped store per subbasin, with subbasin-mean parameters and
+    !>                forcing and a subbasin IUH (semi-distributed WetSpa, #3)
+    character(len=16) :: model = 'distributed'
     !> 'original'  : runoff coefficient C*(SM/porosity)**alpha
     !> 'antecedent': high-flow scheme with parameters m7, m8 (docs/science-roadmap.md, package 6)
     character(len=16) :: runoff_scheme = 'original'
@@ -79,7 +83,7 @@ contains
 
     character(len=MAX_PATH) :: grid_dir, precip_file, pet_file, temp_file, obs_discharge_file, output_dir
     character(len=128) :: title
-    character(len=16) :: routing, runoff_scheme
+    character(len=16) :: routing, runoff_scheme, model
     real(dp) :: dt_hours
     logical :: legacy_compat, quiet, write_uh
     real(dp) :: ki, kg, k_ss, k_ep, g0, g_max, t0, k_snow, k_rain, k_run, p_max, gws_exp
@@ -93,7 +97,7 @@ contains
     character(len=256) :: msg
 
     namelist /run/ title, grid_dir, precip_file, pet_file, temp_file, obs_discharge_file, &
-      output_dir, dt_hours, routing, runoff_scheme, legacy_compat, quiet, write_uh
+      output_dir, dt_hours, routing, runoff_scheme, model, legacy_compat, quiet, write_uh
     namelist /parameters/ ki, kg, k_ss, k_ep, g0, g_max, t0, k_snow, k_rain, k_run, p_max, gws_exp, &
       m7, m8, cpe_reset_hours
     namelist /maps/ map_var, map_start, map_end
@@ -104,7 +108,8 @@ contains
 
     title = cfg%title; grid_dir = cfg%grid_dir; precip_file = ''; pet_file = ''; temp_file = ''
     obs_discharge_file = ''; output_dir = cfg%output_dir; dt_hours = cfg%dt_hours
-    routing = cfg%routing; runoff_scheme = cfg%runoff_scheme; legacy_compat = .false.; quiet = .false.; write_uh = .false.
+    routing = cfg%routing; runoff_scheme = cfg%runoff_scheme; model = cfg%model
+    legacy_compat = .false.; quiet = .false.; write_uh = .false.
     read (unit, nml=run, iostat=ios, iomsg=msg)
     if (ios /= 0) call fail('in &run of '//trim(path)//': '//trim(msg))
 
@@ -134,6 +139,7 @@ contains
     cfg%output_dir = output_dir; cfg%dt_hours = dt_hours; cfg%routing = routing
     cfg%legacy_compat = legacy_compat; cfg%quiet = quiet; cfg%write_uh = write_uh
     cfg%runoff_scheme = runoff_scheme
+    cfg%model = model
     cfg%params = global_params_t(ki, kg, k_ss, k_ep, g0, g_max, t0, k_snow, k_rain, k_run, p_max, gws_exp, &
       runoff_scheme == 'antecedent', m7, m8, cpe_reset_hours)
 
@@ -144,6 +150,7 @@ contains
       call fail('&run: dt_hours must be a whole number of hours >= 1')
     cfg%dt = nint(dt_hours)
     if (routing /= 'outlet' .and. routing /= 'river') call fail("&run: routing must be 'outlet' or 'river'")
+    if (model /= 'distributed' .and. model /= 'semi') call fail("&run: model must be 'distributed' or 'semi'")
     if (k_snow >= 0.0_dp .and. len_trim(temp_file) == 0) &
       call fail('&run: temp_file is required when k_snow >= 0 (snow enabled)')
     if (p_max <= 0.0_dp) call fail('&parameters: p_max must be > 0')
@@ -183,6 +190,8 @@ contains
     end do
     if (cfg%ngauges > 0 .and. routing /= 'river') &
       call fail("&gauges: gauges need routing = 'river' (runoff is then kept per subbasin)")
+    if (model == 'semi' .and. legacy_compat .and. (cfg%ngauges > 0 .or. cfg%nmaps > 0)) &
+      call fail("the semi-distributed model with legacy_compat has no gauges or maps")
   end subroutine read_config
 
 end module wetspa_config

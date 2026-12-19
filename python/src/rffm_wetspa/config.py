@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 MapVariable = Literal["runoff", "interflow", "recharge", "moisture", "evapotranspiration"]
 Routing = Literal["outlet", "river"]
 RunoffScheme = Literal["original", "antecedent"]
+Model = Literal["distributed", "semi"]
 
 
 class Parameters(BaseModel):
@@ -100,6 +101,10 @@ class WetSpaConfig(BaseModel):
     obs_discharge_file: Path | None = None
     output_dir: Path = Path("output")
     dt_hours: int = Field(24, ge=1)
+    model: Model = Field(
+        "distributed",
+        description="distributed: every grid cell; semi: one lumped store per subbasin",
+    )
     routing: Routing = "river"
     runoff_scheme: RunoffScheme = "original"
     legacy_compat: bool = False
@@ -120,6 +125,12 @@ class WetSpaConfig(BaseModel):
     def _temperature(self) -> WetSpaConfig:
         if self.parameters.snow and self.temp_file is None:
             raise ValueError("temp_file is required when parameters.k_snow >= 0 (snow enabled)")
+        return self
+
+    @model_validator(mode="after")
+    def _semi(self) -> WetSpaConfig:
+        if self.model == "semi" and self.legacy_compat and (self.gauges or self.maps):
+            raise ValueError("the legacy semi-distributed model has no gauges or maps")
         return self
 
     @model_validator(mode="after")
@@ -182,6 +193,7 @@ class WetSpaConfig(BaseModel):
             f"  obs_discharge_file = {s(self.obs_discharge_file or '')}",
             f"  output_dir = {s(self.output_dir)}",
             f"  dt_hours = {f(self.dt_hours)}",
+            f"  model = {s(self.model)}",
             f"  routing = {s(self.routing)}",
             f"  runoff_scheme = {s(self.runoff_scheme)}",
             f"  legacy_compat = {'.true.' if self.legacy_compat else '.false.'}",
