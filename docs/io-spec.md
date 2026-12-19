@@ -24,7 +24,9 @@ executable. Relative paths in a JSON file are relative to that file.
   "parameters": {"ki": 1.55, "kg": 0.0131, "k_ss": 1.02, "k_ep": 1.18, "g0": 8.7,
                  "g_max": 390.3, "t0": 0.0, "k_snow": -1, "k_rain": 0, "k_run": 2.31,
                  "p_max": 500, "gws_exp": 1.0},
-  "maps": [{"variable": "runoff", "start": "2001-01-01T00:00", "end": "2001-12-31T00:00"}]
+  "maps": [{"variable": "runoff", "start": "2001-01-01T00:00", "end": "2001-12-31T00:00"}],
+  "gauges": [{"name": "tahlequah", "subbasin": 7, "obs_file": "Q_talo2.txt"},
+             {"name": "watts", "subbasin": 4}]
 }
 ```
 
@@ -36,6 +38,7 @@ executable. Relative paths in a JSON file are relative to that file.
 | `legacy_compat` | Reproduce the legacy model exactly (see legacy-review.md) |
 | `write_uh` | Also write `uh_cell.txt` and `uh_river.txt` |
 | `quiet` | No progress messages on stdout |
+| `gauges[]` | Discharge gauges, each at the outlet of a subbasin: `name` (letters, digits, `_`), `subbasin` (link id) and an optional `obs_file` (observed m³/s, station-table format, one column). Needs `routing: river`. See [Gauges](#gauges) |
 | `maps[]` | `variable`: `runoff`, `interflow`, `recharge`, `evapotranspiration` (sums, mm) or `moisture` (mean relative saturation, -) over `start`..`end` |
 
 ### Global parameters
@@ -81,6 +84,25 @@ the catchment carry `NODATA_value` (or any negative value). Row 1 is the norther
 | `t0_s.asc`, `delta_s.asc` | h | Same, to the subbasin river (routing `river`) | DEM, flow velocity |
 | `moisture.asc` | - | Initial relative saturation (only when `k_ss < 0`) | Previous run / estimate |
 
+## Gauges
+
+A gauge sits at the outlet of a subbasin and measures everything draining through it.
+Delineate the subbasins at the gauge locations (the data pipeline uses the gauges as
+pour points), so that each gauge is at the downstream end of its stream link.
+
+The river network is derived from `link.asc` and `t0_h.asc`; no flow-direction grid is
+needed. A link's outlet is its river cell with the smallest `t0_h`. The link drains into
+the link of the neighbouring river cell (8 neighbours) with the smallest `t0_h` below
+that of the outlet. This needs `t0_h` to decrease downstream along the rivers, as it
+does when computed from flow paths. A cycle is reported as an error.
+
+Each subbasin upstream of a gauge is routed to it with a river unit hydrograph built
+from the travel times of its river cells to the gauge. These are the travel times to the
+catchment outlet minus those of the gauge cell: the mean `t0_h` and the variance
+`delta_h²` both accumulate along the flow path. A gauge on the outlet subbasin therefore
+reproduces `discharge.csv` up to the travel time from that link's outlet to the
+catchment edge.
+
 ## Station tables
 
 Whitespace- or tab-separated text, one header line, then one row per time step:
@@ -96,7 +118,8 @@ steps; the other tables must have at least as many rows.
 | `discharge.csv` | `time, rain_mm, qs_m3s, qi_m3s, qg_m3s, q_m3s[, q_obs_m3s][, temp_c]`: catchment rainfall and outlet discharge (surface runoff, interflow, groundwater, total) |
 | `balance.csv` | `time, rain_mm, interception_mm, soil_moisture_mm, infiltration_mm, et_mm, percolation_mm, surface_runoff_mm, interflow_mm, groundwater_flow_mm, total_runoff_mm, groundwater_storage_mm[, temp_c]`: catchment averages per step (storages are states) |
 | `maps/<variable>_<n>.asc` | Requested maps, numbered per variable in configuration order |
-| `run.json` | Model version, cells, subbasins, steps, routing, runoff scheme, mode, NaN replacements, runtime |
+| `gauges.csv` | With gauges: `time`, then per gauge `<name>_qs_m3s, <name>_qi_m3s, <name>_qg_m3s, <name>_q_m3s[, <name>_q_obs_m3s]` |
+| `run.json` | Model version, cells, subbasins, steps, routing, runoff scheme, mode, NaN replacements, runtime; with gauges also `downstream_subbasin` (receiving subbasin per subbasin, 0 = leaves the catchment) and `gauges` (name, subbasin, upstream subbasins, area in km²) |
 | `uh_cell.txt`, `uh_river.txt` | Unit hydrographs (`write_uh`) |
 | `config.nml`, `wetspa.log` | Exact configuration used and the console log (Python runner) |
 

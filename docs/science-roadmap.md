@@ -20,7 +20,7 @@ Symbols: the papers call the global parameters m1…m6; in the code they are
 | # | Work package | Source | Depends on | Status |
 |---|---|---|---|---|
 | 1 | Evaluation statistics (MB, rmod, NSL, NSH, AM and its categories, Durbin–Watson) | [J1] §3, [J2] Eq. 10–15 | – | **Done** (`rffm_wetspa.metrics`) |
-| 2 | Outputs at several gauges (parent basin and interior points) | [J2], [T] ch. 3 | – | Issue #6 |
+| 2 | Outputs at several gauges (parent basin and interior points) | [J2], [T] ch. 3 | – | **Done** (`gauges`, `gauges.csv`), #6 |
 | 3 | Event-based evaluation (peak size, peak timing, event volume) | [S], legacy `VMM_Evaluation_2018AM` | 1 | Issue #12 |
 | 4 | Calibration: Box-Cox + ARIMA error model, multi-start search | [T] ch. 4 | 1 | Issue #4 |
 | 5 | Predictive uncertainty (low, medium and high flows, largest peak) | [T] ch. 4.4 | 4 | Issue #13 |
@@ -49,7 +49,11 @@ PBIAS and RMSE:
 The platform should use AM and its categories as the headline score in reports and in the
 UI, with NSH and NSL next to it for flood and low-flow use.
 
-## 2. Outputs at several gauges
+## 2. Outputs at several gauges (done)
+
+Implemented as described below; see the Gauges section of io-spec.md. Gauges are at
+subbasin outlets, so interior DMIP2 gauges need subbasins delineated at them.
+
 
 Nested validation and per-subbasin recession both need discharge at more than one
 location. Extend the configuration with a list of gauges (name and grid cell, or subbasin

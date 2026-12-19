@@ -29,6 +29,7 @@ hydrographs are the upstream boundary conditions of the hydraulic models
 | `core/src/wetspa_kinds.f90` | Kinds and constants |
 | `core/src/wetspa_processes.f90` | Cell processes: one `pure`-style step per cell, no I/O, no globals |
 | `core/src/wetspa_iuh.f90` | Unit hydrographs (cell and river) |
+| `core/src/wetspa_network.f90` | River network topology from `link` and `t0_h` (for gauges) |
 | `core/src/wetspa_calendar.f90` | Day of year (Gregorian, or legacy rule) |
 | `core/src/wetspa_io.f90` | ESRI ASCII grids, station tables, file helpers |
 | `core/src/wetspa_config.f90` | Namelist configuration and validation |
@@ -53,7 +54,9 @@ hydrographs are the upstream boundary conditions of the hydraulic models
 5. **Groundwater and river routing**: per step and subbasin, reservoir outflow and
    evaporation, routed with the river IUH (and, for `river` routing, the subbasin
    surface runoff and interflow).
-6. **Outputs**: `discharge.csv`, `balance.csv`, `maps/*.asc`, `run.json`.
+6. **Gauges** (optional, `routing = river`): the subbasin flows are also routed to each
+   gauge with unit hydrographs built from travel times to the gauge (see io-spec.md).
+7. **Outputs**: `discharge.csv`, `balance.csv`, `gauges.csv`, `maps/*.asc`, `run.json`.
 
 The cell loop is the hot spot (cells × steps). Cells are independent apart from the
 legacy carry-over values, so the loop can be parallelised over cells (OpenMP) in the
