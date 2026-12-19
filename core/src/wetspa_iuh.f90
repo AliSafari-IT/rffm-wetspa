@@ -108,6 +108,88 @@ contains
     read (buf, *) y
   end function f64_roundtrip
 
+  !> Unit hydrograph `i` of `set` from the hourly sum `row(0:top)` of several cell
+  !> IUHs (river: the river cells of a link; subbasin: the cells of a subbasin, each
+  !> weighted by its runoff coefficient), divided by `divisor`.
+  !>
+  !> With `cut` (river IUHs, and subbasin IUHs in legacy mode) the legacy rules apply:
+  !> ordinates below KEEP_MIN are left out of the sum and the hydrograph ends at the
+  !> first ordinate below KEEP_MIN after its start. In legacy mode `mint` and `maxt`
+  !> keep the values of the previous call when no start or end is found, as the
+  !> legacy code did. Without `cut` the whole hydrograph is kept and scaled to 1.
+  subroutine finish_mean_uh(row, top, divisor, dt, legacy, cut, mint, maxt, set, i, pos, agg)
+    real(dp), intent(inout) :: row(0:)
+    integer, intent(in) :: top, dt, i
+    real(dp), intent(in) :: divisor
+    logical, intent(in) :: legacy, cut
+    integer, intent(inout) :: mint, maxt
+    type(uh_set_t), intent(inout) :: set
+    integer(i8), intent(inout) :: pos
+    real(dp), intent(inout) :: agg(0:)
+    real(dp) :: uh_sum
+    integer :: j, k, l
+
+    if (cut) then
+      uh_sum = 0.0_dp
+      do j = 0, top
+        row(j) = row(j)/divisor
+        if (row(j) >= KEEP_MIN) uh_sum = uh_sum + row(j)
+      end do
+      if (.not. legacy) mint = 0
+      do j = 0, top
+        if (row(j) > KEEP_MIN) then
+          mint = j; exit
+        end if
+      end do
+      if (.not. legacy) maxt = top
+      do j = mint, top
+        row(j) = row(j)/uh_sum
+        if (row(j) < KEEP_MIN) then
+          maxt = max(mint + 1, j - 1); exit
+        end if
+      end do
+    else
+      uh_sum = sum(row(0:top))
+      if (uh_sum <= 0.0_dp) then
+        row(0) = 1.0_dp; uh_sum = 1.0_dp
+      end if
+      row(0:top) = row(0:top)/uh_sum
+      mint = 0; maxt = 0
+      do j = 0, top
+        if (row(j) > 0.0_dp) then
+          mint = j; exit
+        end if
+      end do
+      do j = top, mint, -1
+        if (row(j) > 0.0_dp) then
+          maxt = j; exit
+        end if
+      end do
+    end if
+
+    agg = 0.0_dp
+    if (dt > 1) then
+      uh_sum = 0.0_dp
+      do k = 0, maxt/dt
+        do l = 1, dt
+          agg(k) = agg(k) + row(k*dt + l - 1)
+        end do
+        uh_sum = uh_sum + agg(k)
+      end do
+      mint = 0
+      maxt = maxt/dt
+      do k = mint, maxt
+        agg(k) = agg(k)/uh_sum
+      end do
+    else
+      do j = mint, maxt
+        agg(j) = row(j)
+      end do
+      if (.not. legacy) agg(mint:maxt) = agg(mint:maxt)/sum(agg(mint:maxt))
+    end if
+    call append_uh(set, i, mint, maxt, agg, legacy, pos)
+  end subroutine finish_mean_uh
+
   subroutine append_uh(set, i, kmin, kmax, vals, legacy, pos)
     type(uh_set_t), intent(inout) :: set
     integer, intent(in) :: i, kmin, kmax
@@ -138,16 +220,27 @@ contains
   end subroutine append_uh
 
   !> Cell unit hydrographs, one per active cell, in row-major cell order.
-  subroutine build_cell_uh(active, t0, delta, dt, nlink, legacy, uh)
+  !>
+  !> With `sub_uh` it also builds one hydrograph per subbasin for the semi-distributed
+  !> model: the mean of the hourly cell IUHs of the subbasin's cells, each weighted by
+  !> `weight` (the runoff coefficient), as the legacy IUH program did for UH_Sub_*.txt.
+  subroutine build_cell_uh(active, t0, delta, dt, nlink, legacy, uh, sub, weight, nsubs, sub_uh)
     logical, intent(in) :: active(:, :)      !< cells that get an IUH
     real(dp), intent(in) :: t0(:, :), delta(:, :)   !< hours
     integer, intent(in) :: dt                !< model time step (h), >= 1
     integer, intent(in) :: nlink             !< number of river cells: caps the IUH length (legacy only)
     logical, intent(in) :: legacy
     type(uh_set_t), intent(out) :: uh
+    integer, intent(in), optional :: sub(:, :)        !< subbasin of each cell
+    real(dp), intent(in), optional :: weight(:, :)    !< weight of each cell in its subbasin IUH
+    integer, intent(in), optional :: nsubs
+    type(uh_set_t), intent(out), optional :: sub_uh
 
-    real(dp), allocatable :: buf(:), agg(:)
+    real(dp), allocatable :: buf(:), agg(:), acc(:, :), wsum(:)
     integer :: nrows, ncols, i, j, m, k, l, mint, maxt, min_t0, max_t0, nc, length, top, touched
+    integer :: ns, maxt_sub
+    integer(i8) :: pos_sub
+    logical :: want_sub
     real(dp) :: sum_uh, uh_sum
     integer(i8) :: pos
 
@@ -170,6 +263,13 @@ contains
     top = length + 2*dt + 2
     allocate (buf(0:top), agg(0:top))
     buf = 0.0_dp; agg = 0.0_dp
+    want_sub = present(sub_uh)
+    if (want_sub) then
+      if (.not. (present(sub) .and. present(weight) .and. present(nsubs))) &
+        call fail('build_cell_uh: sub_uh needs sub, weight and nsubs')
+      allocate (acc(0:top, nsubs), wsum(nsubs), source=0.0_dp)
+      maxt_sub = 0
+    end if
 
     nc = 0; pos = 0; min_t0 = 0; max_t0 = 0; touched = 0
     do i = 1, nrows
@@ -224,6 +324,14 @@ contains
           maxt = max(mint, max_t0)
         end if
 
+        if (want_sub) then
+          ns = sub(i, j)
+          if (ns < 1 .or. ns > nsubs) call fail('build_cell_uh: cell outside the subbasins 1..nsubs')
+          acc(mint:maxt, ns) = acc(mint:maxt, ns) + buf(mint:maxt)*weight(i, j)
+          wsum(ns) = wsum(ns) + weight(i, j)
+          maxt_sub = max(maxt_sub, maxt)
+        end if
+
         if (dt > 1) then
           uh_sum = 0.0_dp
           do k = 0, maxt/dt
@@ -247,6 +355,19 @@ contains
         touched = min(top, max(maxt + dt, (maxt/max(dt, 1) + 1)*dt))
       end do
     end do
+
+    if (want_sub) then
+      sub_uh%n = nsubs
+      allocate (sub_uh%kmin(nsubs), sub_uh%kmax(nsubs), sub_uh%offset(nsubs), sub_uh%values(max(16, 64*nsubs)))
+      pos_sub = 0
+      ! Legacy: the first subbasin starts from the last cell's start and end.
+      do ns = 1, nsubs
+        if (wsum(ns) <= 0.0_dp) call fail('a subbasin has no cell with a runoff coefficient > 0 '// &
+                                          'to weight its unit hydrograph')
+        call finish_mean_uh(acc(:, ns), maxt_sub, wsum(ns), dt, legacy, legacy, mint, maxt, &
+          sub_uh, ns, pos_sub, agg)
+      end do
+    end if
   end subroutine build_cell_uh
 
   !> River unit hydrographs, one per stream link 1..nlinks (link id = subbasin id).
@@ -261,8 +382,8 @@ contains
 
     real(dp), allocatable :: buf(:), river(:, :), agg(:)
     integer, allocatable :: ncell(:)
-    integer :: nrows, ncols, i, j, m, k, l, ns, mint, maxt, min_t0, max_t0, maxt_river, top, rowcols
-    real(dp) :: sum_uh, uh_sum
+    integer :: nrows, ncols, i, j, m, ns, mint, maxt, min_t0, max_t0, maxt_river, top, rowcols
+    real(dp) :: sum_uh
     integer(i8) :: pos
     character(len=128) :: msg
 
@@ -353,45 +474,8 @@ contains
         write (msg, '(a,i0,a)') 'subbasin ', i, ' has no river cells in link.asc'
         call fail(msg)
       end if
-      uh_sum = 0.0_dp
-      do j = 0, maxt_river
-        river(i, j) = river(i, j)/ncell(i)
-        if (river(i, j) >= KEEP_MIN) uh_sum = uh_sum + river(i, j)
-      end do
-      if (.not. legacy) mint = 0
-      do j = 0, maxt_river
-        if (river(i, j) > KEEP_MIN) then
-          mint = j; exit
-        end if
-      end do
-      if (.not. legacy) maxt = maxt_river
-      do j = mint, maxt_river
-        river(i, j) = river(i, j)/uh_sum
-        if (river(i, j) < KEEP_MIN) then
-          maxt = max(mint + 1, j - 1); exit
-        end if
-      end do
-      agg = 0.0_dp
-      if (dt > 1) then
-        uh_sum = 0.0_dp
-        do k = 0, maxt/dt
-          do l = 1, dt
-            agg(k) = agg(k) + river(i, k*dt + l - 1)
-          end do
-          uh_sum = uh_sum + agg(k)
-        end do
-        mint = 0
-        maxt = maxt/dt
-        do k = mint, maxt
-          agg(k) = agg(k)/uh_sum
-        end do
-      else
-        do j = mint, maxt
-          agg(j) = river(i, j)
-        end do
-        if (.not. legacy) agg(mint:maxt) = agg(mint:maxt)/sum(agg(mint:maxt))
-      end if
-      call append_uh(uh, i, mint, maxt, agg, legacy, pos)
+      call finish_mean_uh(river(i, :), maxt_river, real(ncell(i), dp), dt, legacy, .true., &
+        mint, maxt, uh, i, pos, agg)
     end do
   end subroutine build_river_uh
 
