@@ -122,7 +122,7 @@ steps; the other tables must have at least as many rows.
 | `balance.csv` | `time, rain_mm, interception_mm, soil_moisture_mm, infiltration_mm, et_mm, percolation_mm, surface_runoff_mm, interflow_mm, groundwater_flow_mm, total_runoff_mm, groundwater_storage_mm[, temp_c]`: catchment averages per step (storages are states) |
 | `maps/<variable>_<n>.asc` | Requested maps, numbered per variable in configuration order |
 | `gauges.csv` | With gauges: `time`, then per gauge `<name>_qs_m3s, <name>_qi_m3s, <name>_qg_m3s, <name>_q_m3s[, <name>_q_obs_m3s]` |
-| `run.json` | Model version, model (`distributed`/`semi`), grid cells, subbasins, steps, routing, runoff scheme, mode, NaN replacements, runtime; with gauges also `downstream_subbasin` (receiving subbasin per subbasin, 0 = leaves the catchment) and `gauges` (name, subbasin, upstream subbasins, area in km²) |
+| `run.json` | Model version, variant (`distributed`/`semi`, the `model` key), grid cells, subbasins, steps, routing, runoff scheme, mode, NaN replacements, runtime; with gauges also `downstream_subbasin` (receiving subbasin per subbasin, 0 = leaves the catchment) and `gauges` (name, subbasin, upstream subbasins, area in km²) |
 | `uh_cell.txt`, `uh_river.txt` | Unit hydrographs (`write_uh`) |
 | `config.nml`, `wetspa.log` | Exact configuration used and the console log (Python runner) |
 

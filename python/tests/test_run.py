@@ -162,7 +162,7 @@ def test_semi_distributed(tmp_path, wetspa_bin, dt, routing, snow):
         base.model_copy(update={"output_dir": tmp_path / "semi", "model": "semi"}),
         executable=wetspa_bin,
     )
-    assert semi.summary["model"] == "semi" and dist.summary["model"] == "distributed"
+    assert semi.summary["variant"] == "semi" and dist.summary["variant"] == "distributed"
 
     q = semi.discharge["q_m3s"]
     assert all(math.isfinite(v) and v >= 0 for v in q) and max(q) > 0
@@ -197,5 +197,5 @@ def test_semi_distributed_legacy(tmp_path, wetspa_bin):
     basin = make_basin(tmp_path, nsteps=200, dt_hours=24)
     cfg = basin.config.model_copy(update={"maps": [], "model": "semi", "legacy_compat": True})
     res = run(cfg, executable=wetspa_bin)
-    assert res.summary["model"] == "semi" and res.summary["legacy_compat"]
+    assert res.summary["variant"] == "semi" and res.summary["legacy_compat"]
     assert max(res.discharge["q_m3s"]) > 0

@@ -25,6 +25,23 @@ Release build (gfortran 14, `-O2`), one core of a laptop CPU, in Docker:
 
 The run is serial: issue #5 tracks OpenMP parallelisation of the cell loop.
 
+Semi-distributed model (`model = 'semi'`, #3), same setup:
+
+| Mode | Maps | Wall time |
+|---|---|---|
+| corrected | 5 maps | 28 s |
+| legacy-compatible | none | 47 s |
+
+That is 15–20 times faster, and nearly all of it is reading the 2-million-cell grids.
+The 14 subbasin stores themselves take well under a second, so a calibration loop
+that keeps the loaded inputs in memory would run in seconds per trial. Legacy mode is
+slower because it reads the parameter grids twice (Mean_SP emulation and conversion).
+
+With the same (uncalibrated) parameter set, the semi-distributed model fits the
+observed discharge no worse than the distributed one: corrected NSE 0.04, KGE 0.34,
+PBIAS +4 %; legacy-compatible NSE 0.00, KGE 0.17, PBIAS −14 %. Calibration (#4)
+starts from here.
+
 ### Water balance and fit
 
 Mean annual values over the catchment (mm/yr):
