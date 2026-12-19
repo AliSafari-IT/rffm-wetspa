@@ -1,0 +1,105 @@
+# Input / output specification
+
+This is the contract between WetSpa and the rest of the RFFM Platform:
+`rffm-data-pipeline` produces the inputs, `rffm-backend-api` sets the configuration,
+`rffm-simulation-engine` and `rffm-frontend-ui` consume the outputs.
+
+## Configuration
+
+JSON for the Python interface (`WetSpaConfig`), rendered to a Fortran namelist for the
+executable. Relative paths in a JSON file are relative to that file.
+
+```json
+{
+  "title": "dender-2021",
+  "grid_dir": "grids",
+  "precip_file": "P.txt",
+  "pet_file": "PET.txt",
+  "temp_file": "T.txt",
+  "obs_discharge_file": "Q.txt",
+  "output_dir": "output",
+  "dt_hours": 24,
+  "routing": "outlet",
+  "legacy_compat": false,
+  "parameters": {"ki": 1.55, "kg": 0.0131, "k_ss": 1.02, "k_ep": 1.18, "g0": 8.7,
+                 "g_max": 390.3, "t0": 0.0, "k_snow": -1, "k_rain": 0, "k_run": 2.31,
+                 "p_max": 500, "gws_exp": 1.0},
+  "maps": [{"variable": "runoff", "start": "2001-01-01T00:00", "end": "2001-12-31T00:00"}]
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `dt_hours` | Model time step, whole hours ≥ 1; must match the station tables |
+| `routing` | `outlet`: cell IUH straight to the outlet. `river`: cell IUH to the subbasin river, then river IUH |
+| `legacy_compat` | Reproduce the legacy model exactly (see legacy-review.md) |
+| `write_uh` | Also write `uh_cell.txt` and `uh_river.txt` |
+| `quiet` | No progress messages on stdout |
+| `maps[]` | `variable`: `runoff`, `interflow`, `recharge`, `evapotranspiration` (sums, mm) or `moisture` (mean relative saturation, -) over `start`..`end` |
+
+### Global parameters
+
+| Name | Unit | Meaning | Typical range |
+|---|---|---|---|
+| `ki` | - | Interflow scaling factor | 0.5 – 10 |
+| `kg` | 1/step | Groundwater recession coefficient | 1e-4 – 0.05 (daily) |
+| `k_ss` | - | Initial soil moisture / field capacity; < 0 uses `moisture.asc` | 0.5 – 1.2 |
+| `k_ep` | - | PET correction factor | 0.8 – 1.5 |
+| `g0` | mm | Initial groundwater storage | 0 – 200 |
+| `g_max` | mm | Maximum groundwater storage | 50 – 500 |
+| `t0` | °C | Snowmelt threshold temperature | -2 – 2 |
+| `k_snow` | mm/°C/day | Degree-day coefficient; < 0 disables snow | 1 – 6 |
+| `k_rain` | 1/°C/day | Rain-on-snow melt coefficient | 0 – 0.05 |
+| `k_run` | - | Runoff exponent at low rainfall intensity | 1 – 5 |
+| `p_max` | mm/step | Intensity at which the exponent reaches 1 | 10 – 500 |
+| `gws_exp` | - | Groundwater outflow exponent (1 = linear reservoir) | 1 – 2 |
+
+## Grids
+
+ESRI ASCII grids (`.asc`), all with the same extent and cell size, in `grid_dir`. Names
+are lower case (the legacy spellings, e.g. `FieldCap.asc`, are accepted). Cells outside
+the catchment carry `NODATA_value` (or any negative value). Row 1 is the northern edge.
+
+| File | Unit | Content | Produced from |
+|---|---|---|---|
+| `watershed.asc` | id | Subbasin id 1..N; ≤ 0 outside | DEM, outlet, stream network |
+| `link.asc` | id | River-link id (= subbasin id) on river cells; ≤ 0 elsewhere | Stream network |
+| `runoff_co.asc` | - | Potential runoff coefficient | Land use, soil, slope |
+| `porosity.asc`, `fieldcap.asc`, `wiltingpoint.asc`, `residual.asc` | m³/m³ | Soil water contents | Soil texture |
+| `conductivity.asc` | mm/h | Saturated hydraulic conductivity | Soil texture |
+| `poreindex.asc` | - | Brooks-Corey pore-size distribution index | Soil texture |
+| `rootdepth.asc` | m | Root depth (0: no soil store) | Land use |
+| `interc_min.asc`, `interc_max.asc` | mm | Interception capacity range (0 max: urban/bare) | Land use (LAI) |
+| `depression.asc` | mm | Depression storage capacity | Land use, slope |
+| `slope.asc` | % | Terrain slope | DEM |
+| `thiessen_p.asc`, `thiessen_e.asc`, `thiessen_t.asc` | id | Station column for P, PET, T (T only with snow) | Station locations |
+| `t0_h.asc`, `delta_h.asc` | h | Mean and std. dev. of travel time to the outlet | DEM, flow velocity |
+| `t0_s.asc`, `delta_s.asc` | h | Same, to the subbasin river (routing `river`) | DEM, flow velocity |
+| `moisture.asc` | - | Initial relative saturation (only when `k_ss < 0`) | Previous run / estimate |
+
+## Station tables
+
+Whitespace- or tab-separated text, one header line, then one row per time step:
+`year month day hour v1 v2 ... vN`, where column `vk` is station `k` of the Thiessen
+grid. P and PET in mm per time step, T in °C, observed discharge (one column) in m³/s;
+negative observed values mean missing. The precipitation table defines the number of
+steps; the other tables must have at least as many rows.
+
+## Outputs (in `output_dir`)
+
+| File | Content |
+|---|---|
+| `discharge.csv` | `time, rain_mm, qs_m3s, qi_m3s, qg_m3s, q_m3s[, q_obs_m3s][, temp_c]`: catchment rainfall and outlet discharge (surface runoff, interflow, groundwater, total) |
+| `balance.csv` | `time, rain_mm, interception_mm, soil_moisture_mm, infiltration_mm, et_mm, percolation_mm, surface_runoff_mm, interflow_mm, groundwater_flow_mm, total_runoff_mm, groundwater_storage_mm[, temp_c]`: catchment averages per step (storages are states) |
+| `maps/<variable>_<n>.asc` | Requested maps, numbered per variable in configuration order |
+| `run.json` | Model version, cells, subbasins, steps, routing, mode, NaN replacements, runtime |
+| `uh_cell.txt`, `uh_river.txt` | Unit hydrographs (`write_uh`) |
+| `config.nml`, `wetspa.log` | Exact configuration used and the console log (Python runner) |
+
+`time` is ISO 8601 (`YYYY-MM-DDTHH:MM`), the end of the time step as given in the
+input tables. Values are written with 15 significant digits.
+
+## Exit codes
+
+`0` success, `1` usage error, `2` invalid input or run error (message on stderr,
+prefixed `wetspa: error:`).

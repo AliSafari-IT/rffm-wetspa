@@ -1,0 +1,323 @@
+!> Instantaneous unit hydrographs (IUH) for flow routing.
+!>
+!> WetSpa routes water from each cell with the first-passage-time solution of the
+!> diffusive wave equation, parameterised by the mean travel time T0 and its
+!> standard deviation delta (both in hours, prepared by GIS preprocessing):
+!>
+!>   u(t) = 1 / (delta * sqrt(2 pi t^3 / T0^3)) * exp(-(t - T0)^2 / (2 delta^2 t / T0))
+!>
+!> Cell IUHs route surface runoff and interflow to the catchment outlet
+!> (T0_h/delta_h grids) or to the subbasin river (T0_s/delta_s). River IUHs, one per
+!> stream link, route subbasin outflow and groundwater flow to the outlet. Hourly
+!> ordinates are truncated, normalised and summed to the model time step.
+!>
+!> The algorithm follows legacy/WetSpa_Module.f90 (subroutine IUH). With
+!> `legacy = .true.` it also reproduces the legacy quirks: working buffers that were
+!> not cleared between cells, search bounds carried over from the previous cell,
+!> and ordinates rounded to 4 decimals by the intermediate UH_*.txt files.
+module wetspa_iuh
+  use wetspa_kinds, only: sp, dp, i8
+  use wetspa_io, only: fail
+  implicit none
+  private
+
+  public :: uh_set_t, iuh_ordinate, build_cell_uh, build_river_uh
+
+  real(dp), parameter :: MIN_ARG = real(0.01_sp, dp)
+  real(dp), parameter :: KEEP_MIN = real(0.001_sp, dp)   !< ordinates below are dropped
+  real(dp), parameter :: EDGE_MIN = real(0.0005_sp, dp)  !< defines start/end of a cell IUH
+
+  !> A set of unit hydrographs in model time steps, stored contiguously.
+  type :: uh_set_t
+    integer :: n = 0
+    integer, allocatable :: kmin(:), kmax(:)  !< first/last ordinate (time-step lag)
+    integer(i8), allocatable :: offset(:)     !< position of ordinate kmin in `values`
+    real(dp), allocatable :: values(:)
+    integer :: max_lag = 0
+  contains
+    procedure :: ordinate => uh_ordinate
+  end type uh_set_t
+
+contains
+
+  !> Ordinate `k` of unit hydrograph `i`.
+  pure real(dp) function uh_ordinate(self, i, k)
+    class(uh_set_t), intent(in) :: self
+    integer, intent(in) :: i, k
+    uh_ordinate = self%values(self%offset(i) + (k - self%kmin(i)))
+  end function uh_ordinate
+
+  !> IUH ordinate at time `ti` (h) for mean travel time `t00` and deviation `delta0`.
+  pure real(dp) function iuh_ordinate(delta0, t00, ti)
+    real(dp), intent(in) :: delta0, t00, ti
+    real(dp) :: h1, h2
+    ! 2*3.1416 was evaluated in single precision in the legacy code.
+    h1 = 1.0_dp/(delta0*sqrt(real(2*3.1416_sp, dp)*ti**3/t00**3))
+    h2 = (ti - t00)**2/(2.0_dp*delta0**2*ti/t00)
+    iuh_ordinate = h1*exp(0.0_dp - h2)
+  end function iuh_ordinate
+
+  !> Value as written by the legacy F6.4 format and read back.
+  real(dp) function f64_roundtrip(x) result(y)
+    real(dp), intent(in) :: x
+    character(len=16) :: buf
+    write (buf, '(f6.4)') x
+    read (buf, *) y
+  end function f64_roundtrip
+
+  subroutine append_uh(set, i, kmin, kmax, vals, legacy, pos)
+    type(uh_set_t), intent(inout) :: set
+    integer, intent(in) :: i, kmin, kmax
+    real(dp), intent(in) :: vals(0:)
+    logical, intent(in) :: legacy
+    integer(i8), intent(inout) :: pos
+    real(dp), allocatable :: tmp(:)
+    integer :: k
+    integer(i8) :: need
+    need = pos + int(kmax - kmin + 1, i8)
+    if (need > size(set%values, kind=i8)) then
+      allocate (tmp(max(need, 2*size(set%values, kind=i8))))
+      tmp(1:pos) = set%values(1:pos)
+      call move_alloc(tmp, set%values)
+    end if
+    set%kmin(i) = kmin
+    set%kmax(i) = kmax
+    set%offset(i) = pos + 1
+    do k = kmin, kmax
+      pos = pos + 1
+      if (legacy) then
+        set%values(pos) = f64_roundtrip(vals(k))
+      else
+        set%values(pos) = vals(k)
+      end if
+    end do
+    set%max_lag = max(set%max_lag, kmax)
+  end subroutine append_uh
+
+  !> Cell unit hydrographs, one per active cell, in row-major cell order.
+  subroutine build_cell_uh(active, t0, delta, dt, nlink, legacy, uh)
+    logical, intent(in) :: active(:, :)      !< cells that get an IUH
+    real(dp), intent(in) :: t0(:, :), delta(:, :)   !< hours
+    integer, intent(in) :: dt                !< model time step (h), >= 1
+    integer, intent(in) :: nlink             !< number of river cells: caps the IUH length (legacy)
+    logical, intent(in) :: legacy
+    type(uh_set_t), intent(out) :: uh
+
+    real(dp), allocatable :: buf(:), agg(:)
+    integer :: nrows, ncols, i, j, m, k, l, mint, maxt, min_t0, max_t0, nc, length, top, touched
+    real(dp) :: sum_uh, uh_sum
+    integer(i8) :: pos
+
+    nrows = size(active, 1); ncols = size(active, 2)
+    uh%n = count(active)
+    allocate (uh%kmin(uh%n), uh%kmax(uh%n), uh%offset(uh%n), uh%values(max(16, 4*uh%n)))
+
+    ! Buffer long enough for the longest IUH plus the aggregation overrun.
+    length = 1
+    do j = 1, ncols
+      do i = 1, nrows
+        if (active(i, j)) length = max(length, min(int(t0(i, j) + 5*delta(i, j) + 0.5_dp), max(nlink, 1)))
+      end do
+    end do
+    top = length + 2*dt + 2
+    allocate (buf(0:top), agg(0:top))
+    buf = 0.0_dp; agg = 0.0_dp
+
+    nc = 0; pos = 0; min_t0 = 0; max_t0 = 0; touched = 0
+    do i = 1, nrows
+      do j = 1, ncols
+        if (.not. active(i, j)) cycle
+        nc = nc + 1
+        if (.not. legacy) then
+          buf(0:touched) = 0.0_dp
+          agg(0:touched) = 0.0_dp
+          min_t0 = -1; max_t0 = -1
+        end if
+        mint = int(max(0.0_dp, t0(i, j) - 3*delta(i, j)) + 0.5_dp)
+        maxt = min(int(t0(i, j) + 5*delta(i, j) + 0.5_dp), nlink)
+        maxt = max(maxt, 1)
+        sum_uh = 0.0_dp
+        do m = mint, maxt
+          buf(m) = iuh_ordinate(max(MIN_ARG, delta(i, j)), max(MIN_ARG, t0(i, j)), max(MIN_ARG, real(m, dp)))
+          sum_uh = sum_uh + buf(m)
+        end do
+        if (sum_uh == 0.0_dp) then
+          buf(0) = 1.0_dp
+          mint = 0; maxt = 1
+        else
+          do m = mint, maxt
+            buf(m) = buf(m)/sum_uh
+            if (buf(m) < KEEP_MIN .or. buf(m) > 1.0_dp) buf(m) = 0.0_dp
+          end do
+        end if
+        ! Actual start and end of the hydrograph.
+        do m = mint, maxt
+          if (buf(m) > EDGE_MIN) then
+            min_t0 = m; exit
+          end if
+        end do
+        if (min_t0 < 0) min_t0 = mint
+        mint = min_t0
+        do m = mint, maxt
+          if (buf(m) < EDGE_MIN) then
+            max_t0 = m - 1; exit
+          end if
+        end do
+        if (max_t0 < 0) max_t0 = maxt
+        maxt = max(mint, max_t0)
+
+        if (dt > 1) then
+          uh_sum = 0.0_dp
+          do k = 0, maxt/dt
+            do l = 1, dt
+              agg(k) = agg(k) + buf(k*dt + l - 1)
+            end do
+            uh_sum = uh_sum + agg(k)
+          end do
+          do k = 0, maxt/dt
+            agg(k) = agg(k)/uh_sum
+          end do
+          call append_uh(uh, nc, 0, maxt/dt, agg, legacy, pos)
+        else
+          do l = mint, maxt
+            agg(l) = buf(l)
+          end do
+          ! Truncation drops a little volume; legacy kept it lost for hourly steps.
+          if (.not. legacy) agg(mint:maxt) = agg(mint:maxt)/sum(agg(mint:maxt))
+          call append_uh(uh, nc, mint, maxt, agg, legacy, pos)
+        end if
+        touched = min(top, max(maxt + dt, (maxt/max(dt, 1) + 1)*dt))
+      end do
+    end do
+  end subroutine build_cell_uh
+
+  !> River unit hydrographs, one per stream link 1..nlinks (link id = subbasin id).
+  subroutine build_river_uh(link, t0, delta, nlinks, dt, legacy, uh)
+    integer, intent(in) :: link(:, :)          !< stream link id, <= 0 outside the river network
+    real(dp), intent(in) :: t0(:, :), delta(:, :)
+    integer, intent(in) :: nlinks, dt
+    logical, intent(in) :: legacy
+    type(uh_set_t), intent(out) :: uh
+
+    real(dp), allocatable :: buf(:), river(:, :), agg(:)
+    integer, allocatable :: ncell(:)
+    integer :: nrows, ncols, i, j, m, k, l, ns, mint, maxt, min_t0, max_t0, maxt_river, top, rowcols
+    real(dp) :: sum_uh, uh_sum
+    integer(i8) :: pos
+    character(len=128) :: msg
+
+    nrows = size(link, 1); ncols = size(link, 2)
+    rowcols = nrows*ncols
+    uh%n = nlinks
+    allocate (uh%kmin(nlinks), uh%kmax(nlinks), uh%offset(nlinks), uh%values(max(16, 64*nlinks)))
+
+    top = 1
+    do j = 1, ncols
+      do i = 1, nrows
+        if (link(i, j) > 0) top = max(top, min(int(t0(i, j) + 5*delta(i, j) + 0.5_dp), rowcols))
+      end do
+    end do
+    top = top + 2*dt + 2
+    allocate (buf(0:top), river(nlinks, 0:top), agg(0:top), ncell(nlinks))
+    buf = 0.0_dp; river = 0.0_dp; ncell = 0
+
+    maxt_river = 0; mint = 0; maxt = 0; min_t0 = 0; max_t0 = 0
+    do i = 1, nrows
+      do j = 1, ncols
+        ns = link(i, j)
+        if (ns <= 0) cycle
+        if (ns > nlinks) then
+          write (msg, '(a,i0,a,i0,a)') 'link.asc has link id ', ns, ' but only ', nlinks, ' subbasins'
+          call fail(msg)
+        end if
+        if (.not. legacy) then
+          min_t0 = -1; max_t0 = -1
+        end if
+        mint = int(max(0.0_dp, t0(i, j) - 3*delta(i, j)) + 0.5_dp)
+        maxt = min(int(t0(i, j) + 5*delta(i, j) + 0.5_dp), rowcols)
+        maxt = max(maxt, 1)
+        sum_uh = 0.0_dp
+        do m = mint, maxt
+          buf(m) = iuh_ordinate(max(MIN_ARG, delta(i, j)), max(MIN_ARG, t0(i, j)), max(MIN_ARG, real(m, dp)))
+          sum_uh = sum_uh + buf(m)
+        end do
+        if (sum_uh == 0.0_dp) then
+          buf(0) = 1.0_dp
+          mint = 0; maxt = 1
+        else
+          do m = mint, maxt
+            buf(m) = buf(m)/sum_uh
+            if (buf(m) < KEEP_MIN .or. buf(m) > 1.0_dp) buf(m) = 0.0_dp
+          end do
+        end if
+        do m = mint, maxt
+          if (buf(m) > EDGE_MIN) then
+            min_t0 = m; exit
+          end if
+        end do
+        if (min_t0 < 0) min_t0 = mint
+        mint = min_t0
+        do m = mint, maxt
+          if (buf(m) < EDGE_MIN) then
+            max_t0 = m - 1; exit
+          end if
+        end do
+        if (max_t0 < 0) max_t0 = maxt
+        maxt = max(mint, max_t0)
+        maxt_river = max(maxt_river, maxt)
+        do m = mint, maxt
+          river(ns, m) = river(ns, m) + buf(m)
+        end do
+        ncell(ns) = ncell(ns) + 1
+      end do
+    end do
+
+    pos = 0
+    do i = 1, nlinks
+      if (ncell(i) == 0) then
+        write (msg, '(a,i0,a)') 'subbasin ', i, ' has no river cells in link.asc'
+        call fail(msg)
+      end if
+      uh_sum = 0.0_dp
+      do j = 0, maxt_river
+        river(i, j) = river(i, j)/ncell(i)
+        if (river(i, j) >= KEEP_MIN) uh_sum = uh_sum + river(i, j)
+      end do
+      if (.not. legacy) mint = 0
+      do j = 0, maxt_river
+        if (river(i, j) > KEEP_MIN) then
+          mint = j; exit
+        end if
+      end do
+      if (.not. legacy) maxt = maxt_river
+      do j = mint, maxt_river
+        river(i, j) = river(i, j)/uh_sum
+        if (river(i, j) < KEEP_MIN) then
+          maxt = max(mint + 1, j - 1); exit
+        end if
+      end do
+      agg = 0.0_dp
+      if (dt > 1) then
+        uh_sum = 0.0_dp
+        do k = 0, maxt/dt
+          do l = 1, dt
+            agg(k) = agg(k) + river(i, k*dt + l - 1)
+          end do
+          uh_sum = uh_sum + agg(k)
+        end do
+        mint = 0
+        maxt = maxt/dt
+        do k = mint, maxt
+          agg(k) = agg(k)/uh_sum
+        end do
+      else
+        do j = mint, maxt
+          agg(j) = river(i, j)
+        end do
+        if (.not. legacy) agg(mint:maxt) = agg(mint:maxt)/sum(agg(mint:maxt))
+      end if
+      call append_uh(uh, i, mint, maxt, agg, legacy, pos)
+    end do
+  end subroutine build_river_uh
+
+end module wetspa_iuh

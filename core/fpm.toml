@@ -1,0 +1,17 @@
+name = "wetspa"
+version = "2.0.0"
+description = "WetSpa distributed hydrological model (RFFM edition)"
+
+[build]
+auto-executables = false
+auto-tests = false
+
+[[executable]]
+name = "wetspa"
+source-dir = "app"
+main = "main.f90"
+
+[[test]]
+name = "test_wetspa"
+source-dir = "test"
+main = "test_wetspa.f90"

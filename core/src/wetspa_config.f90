@@ -1,0 +1,135 @@
+!> Run configuration, read from a Fortran namelist file.
+!>
+!> Example (see docs/io-spec.md for every option):
+!>
+!>   &run
+!>     grid_dir = 'grids', precip_file = 'P.txt', pet_file = 'PET.txt',
+!>     output_dir = 'out', dt_hours = 24, routing = 'outlet'
+!>   /
+!>   &parameters
+!>     ki = 1.545, kg = 0.0131, k_ss = 1.019, k_ep = 1.182, g0 = 8.66, g_max = 390.3,
+!>     k_run = 2.31, p_max = 500.0
+!>   /
+!>   &maps
+!>     map_var(1) = 'runoff', map_start(1) = 1999010100, map_end(1) = 2009123100
+!>   /
+module wetspa_config
+  use wetspa_kinds, only: dp, i8, MAX_PATH
+  use wetspa_processes, only: global_params_t
+  use wetspa_io, only: fail, file_exists
+  implicit none
+  private
+
+  public :: config_t, map_request_t, read_config, MAP_NAMES, MAX_MAPS
+
+  integer, parameter :: MAX_MAPS = 100
+  character(len=18), parameter :: MAP_NAMES(5) = [character(len=18) :: &
+    'runoff', 'interflow', 'recharge', 'moisture', 'evapotranspiration']
+
+  !> One requested spatial output: a map of `var` accumulated over a period.
+  type :: map_request_t
+    integer :: var = 0             !< index into MAP_NAMES
+    real(dp) :: t_start = 0.0_dp   !< YYYYMMDDHH (inclusive)
+    real(dp) :: t_end = 0.0_dp
+    integer :: seq = 0             !< sequence number per variable (file suffix)
+  end type map_request_t
+
+  type :: config_t
+    character(len=MAX_PATH) :: grid_dir = '.'
+    character(len=MAX_PATH) :: precip_file = ''
+    character(len=MAX_PATH) :: pet_file = ''
+    character(len=MAX_PATH) :: temp_file = ''
+    character(len=MAX_PATH) :: obs_discharge_file = ''
+    character(len=MAX_PATH) :: output_dir = 'output'
+    character(len=128) :: title = 'wetspa'
+    real(dp) :: dt_hours = 24.0_dp
+    integer :: dt = 24
+    !> 'outlet': cell IUH straight to the catchment outlet (T0_h, delta_h; legacy choice 1)
+    !> 'river' : cell IUH to the subbasin river, then river IUH (T0_s, delta_s; legacy choice 2)
+    character(len=16) :: routing = 'outlet'
+    logical :: legacy_compat = .false.
+    logical :: quiet = .false.
+    logical :: write_uh = .false.   !< write the unit hydrographs (uh_cell.txt, uh_river.txt)
+    type(global_params_t) :: params
+    integer :: nmaps = 0
+    type(map_request_t) :: maps(MAX_MAPS)
+  end type config_t
+
+contains
+
+  subroutine read_config(path, cfg)
+    character(*), intent(in) :: path
+    type(config_t), intent(out) :: cfg
+
+    character(len=MAX_PATH) :: grid_dir, precip_file, pet_file, temp_file, obs_discharge_file, output_dir
+    character(len=128) :: title
+    character(len=16) :: routing
+    real(dp) :: dt_hours
+    logical :: legacy_compat, quiet, write_uh
+    real(dp) :: ki, kg, k_ss, k_ep, g0, g_max, t0, k_snow, k_rain, k_run, p_max, gws_exp
+    character(len=24) :: map_var(MAX_MAPS)
+    integer(i8) :: map_start(MAX_MAPS), map_end(MAX_MAPS)
+    integer :: unit, ios, i, k, nseq(5)
+    character(len=256) :: msg
+
+    namelist /run/ title, grid_dir, precip_file, pet_file, temp_file, obs_discharge_file, &
+      output_dir, dt_hours, routing, legacy_compat, quiet, write_uh
+    namelist /parameters/ ki, kg, k_ss, k_ep, g0, g_max, t0, k_snow, k_rain, k_run, p_max, gws_exp
+    namelist /maps/ map_var, map_start, map_end
+
+    if (.not. file_exists(path)) call fail('configuration file not found: '//trim(path))
+    open (newunit=unit, file=trim(path), status='old', action='read')
+
+    title = cfg%title; grid_dir = cfg%grid_dir; precip_file = ''; pet_file = ''; temp_file = ''
+    obs_discharge_file = ''; output_dir = cfg%output_dir; dt_hours = cfg%dt_hours
+    routing = cfg%routing; legacy_compat = .false.; quiet = .false.; write_uh = .false.
+    read (unit, nml=run, iostat=ios, iomsg=msg)
+    if (ios /= 0) call fail('in &run of '//trim(path)//': '//trim(msg))
+
+    associate (p => cfg%params)
+      ki = p%ki; kg = p%kg; k_ss = p%k_ss; k_ep = p%k_ep; g0 = p%g0; g_max = p%g_max
+      t0 = p%t0; k_snow = p%k_snow; k_rain = p%k_rain; k_run = p%k_run; p_max = p%p_max
+      gws_exp = p%gws_exp
+    end associate
+    rewind (unit)
+    read (unit, nml=parameters, iostat=ios, iomsg=msg)
+    if (ios /= 0) call fail('in &parameters of '//trim(path)//': '//trim(msg))
+
+    map_var = ''; map_start = 0; map_end = 0
+    rewind (unit)
+    read (unit, nml=maps, iostat=ios, iomsg=msg)
+    if (ios > 0) call fail('in &maps of '//trim(path)//': '//trim(msg))
+    close (unit)
+
+    cfg%title = title; cfg%grid_dir = grid_dir; cfg%precip_file = precip_file
+    cfg%pet_file = pet_file; cfg%temp_file = temp_file; cfg%obs_discharge_file = obs_discharge_file
+    cfg%output_dir = output_dir; cfg%dt_hours = dt_hours; cfg%routing = routing
+    cfg%legacy_compat = legacy_compat; cfg%quiet = quiet; cfg%write_uh = write_uh
+    cfg%params = global_params_t(ki, kg, k_ss, k_ep, g0, g_max, t0, k_snow, k_rain, k_run, p_max, gws_exp)
+
+    ! ---- validation -------------------------------------------------------------
+    if (len_trim(precip_file) == 0) call fail('&run: precip_file is required')
+    if (len_trim(pet_file) == 0) call fail('&run: pet_file is required')
+    if (dt_hours < 1.0_dp .or. abs(dt_hours - nint(dt_hours)) > 1.0e-9_dp) &
+      call fail('&run: dt_hours must be a whole number of hours >= 1')
+    cfg%dt = nint(dt_hours)
+    if (routing /= 'outlet' .and. routing /= 'river') call fail("&run: routing must be 'outlet' or 'river'")
+    if (k_snow >= 0.0_dp .and. len_trim(temp_file) == 0) &
+      call fail('&run: temp_file is required when k_snow >= 0 (snow enabled)')
+    if (p_max <= 0.0_dp) call fail('&parameters: p_max must be > 0')
+    if (g_max <= 0.0_dp) call fail('&parameters: g_max must be > 0')
+
+    nseq = 0
+    do i = 1, MAX_MAPS
+      if (len_trim(map_var(i)) == 0) cycle
+      k = findloc(MAP_NAMES, trim(map_var(i)), dim=1)
+      if (k == 0) call fail('&maps: unknown map_var "'//trim(map_var(i))// &
+        '" (use runoff, interflow, recharge, moisture or evapotranspiration)')
+      if (map_end(i) < map_start(i)) call fail('&maps: map_end before map_start')
+      cfg%nmaps = cfg%nmaps + 1
+      nseq(k) = nseq(k) + 1
+      cfg%maps(cfg%nmaps) = map_request_t(k, real(map_start(i), dp), real(map_end(i), dp), nseq(k))
+    end do
+  end subroutine read_config
+
+end module wetspa_config

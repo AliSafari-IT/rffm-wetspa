@@ -1,0 +1,168 @@
+"""Typed run configuration, serialised to the Fortran namelist read by the core."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+MapVariable = Literal["runoff", "interflow", "recharge", "moisture", "evapotranspiration"]
+Routing = Literal["outlet", "river"]
+
+
+class Parameters(BaseModel):
+    """Global WetSpa parameters (calibrated per catchment)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ki: float = Field(1.0, gt=0, description="Interflow scaling factor (-)")
+    kg: float = Field(0.01, gt=0, description="Groundwater recession coefficient (1/time step)")
+    k_ss: float = Field(
+        1.0,
+        description="Initial soil moisture as fraction of field capacity; < 0 uses moisture.asc",
+    )
+    k_ep: float = Field(1.0, gt=0, description="PET correction (plant) coefficient (-)")
+    g0: float = Field(10.0, ge=0, description="Initial groundwater storage (mm)")
+    g_max: float = Field(400.0, gt=0, description="Maximum groundwater storage (mm)")
+    t0: float = Field(0.0, description="Snowmelt temperature threshold (degC)")
+    k_snow: float = Field(
+        -1.0, description="Degree-day coefficient (mm/degC/day); < 0 disables snow"
+    )
+    k_rain: float = Field(
+        0.0, description="Rain-on-snow melt coefficient (1/degC/day); unused without snow"
+    )
+    k_run: float = Field(1.0, gt=0, description="Runoff-coefficient exponent at low intensity (-)")
+    p_max: float = Field(
+        100.0, gt=0, description="Rainfall intensity where the exponent is 1 (mm/step)"
+    )
+    gws_exp: float = Field(1.0, gt=0, description="Groundwater outflow exponent (1 = linear)")
+
+    @property
+    def snow(self) -> bool:
+        return self.k_snow >= 0
+
+
+class MapRequest(BaseModel):
+    """A spatial output: `variable` accumulated (or averaged, for moisture) over a period."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    variable: MapVariable
+    start: datetime
+    end: datetime
+
+    @model_validator(mode="after")
+    def _ordered(self) -> MapRequest:
+        if self.end < self.start:
+            raise ValueError("map end is before start")
+        return self
+
+
+def _stamp(t: datetime) -> int:
+    return int(t.strftime("%Y%m%d%H"))
+
+
+class WetSpaConfig(BaseModel):
+    """Everything needed for one WetSpa run.
+
+    Relative paths are resolved against the directory of the configuration file when
+    loaded with :meth:`load`.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = "wetspa"
+    grid_dir: Path
+    precip_file: Path
+    pet_file: Path
+    temp_file: Path | None = None
+    obs_discharge_file: Path | None = None
+    output_dir: Path = Path("output")
+    dt_hours: int = Field(24, ge=1)
+    routing: Routing = "outlet"
+    legacy_compat: bool = False
+    quiet: bool = False
+    write_uh: bool = False
+    parameters: Parameters = Field(default_factory=Parameters)
+    maps: list[MapRequest] = Field(default_factory=list)
+
+    @field_validator("title")
+    @classmethod
+    def _title(cls, v: str) -> str:
+        if "'" in v or len(v) > 120:
+            raise ValueError("title must be at most 120 characters without single quotes")
+        return v
+
+    @model_validator(mode="after")
+    def _temperature(self) -> WetSpaConfig:
+        if self.parameters.snow and self.temp_file is None:
+            raise ValueError("temp_file is required when parameters.k_snow >= 0 (snow enabled)")
+        return self
+
+    # ---------------------------------------------------------------- serialisation
+    def resolved(self, base: Path) -> WetSpaConfig:
+        """Copy with relative paths made absolute against `base`."""
+
+        def fix(p: Path | None) -> Path | None:
+            if p is None:
+                return None
+            return p if p.is_absolute() else (base / p).resolve()
+
+        return self.model_copy(
+            update={
+                "grid_dir": fix(self.grid_dir),
+                "precip_file": fix(self.precip_file),
+                "pet_file": fix(self.pet_file),
+                "temp_file": fix(self.temp_file),
+                "obs_discharge_file": fix(self.obs_discharge_file),
+                "output_dir": fix(self.output_dir),
+            }
+        )
+
+    def to_namelist(self) -> str:
+        """Render the namelist file read by the `wetspa` executable."""
+
+        def s(v: object) -> str:
+            return "'" + str(v).replace("'", "") + "'"
+
+        def f(v: float) -> str:
+            return repr(float(v))
+
+        p = self.parameters
+        run = [
+            f"  title = {s(self.title)}",
+            f"  grid_dir = {s(self.grid_dir)}",
+            f"  precip_file = {s(self.precip_file)}",
+            f"  pet_file = {s(self.pet_file)}",
+            f"  temp_file = {s(self.temp_file or '')}",
+            f"  obs_discharge_file = {s(self.obs_discharge_file or '')}",
+            f"  output_dir = {s(self.output_dir)}",
+            f"  dt_hours = {f(self.dt_hours)}",
+            f"  routing = {s(self.routing)}",
+            f"  legacy_compat = {'.true.' if self.legacy_compat else '.false.'}",
+            f"  quiet = {'.true.' if self.quiet else '.false.'}",
+            f"  write_uh = {'.true.' if self.write_uh else '.false.'}",
+        ]
+        params = [f"  {name} = {f(getattr(p, name))}" for name in Parameters.model_fields]
+        maps = []
+        for i, m in enumerate(self.maps, start=1):
+            maps.append(f"  map_var({i}) = {s(m.variable)}")
+            maps.append(f"  map_start({i}) = {_stamp(m.start)}, map_end({i}) = {_stamp(m.end)}")
+        return (
+            "&run\n" + ",\n".join(run) + "\n/\n"
+            "&parameters\n" + ",\n".join(params) + "\n/\n"
+            "&maps\n" + ",\n".join(maps) + ("\n" if maps else "") + "/\n"
+        )
+
+    @classmethod
+    def load(cls, path: str | Path) -> WetSpaConfig:
+        """Load a JSON configuration; relative paths are relative to the file."""
+        path = Path(path)
+        cfg = cls.model_validate(json.loads(path.read_text()))
+        return cfg.resolved(path.parent.resolve())
+
+    def save(self, path: str | Path) -> None:
+        Path(path).write_text(self.model_dump_json(indent=2, exclude_none=True) + "\n")

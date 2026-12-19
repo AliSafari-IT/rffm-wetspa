@@ -1,0 +1,34 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rffm-wetspa"
+version = "2.0.0"
+description = "Python interface to the WetSpa distributed hydrological model for the RFFM Platform"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["pydantic>=2.6"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6"]
+
+[project.scripts]
+rffm-wetspa = "rffm_wetspa.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rffm_wetspa"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["needs_binary: requires the compiled wetspa executable"]
+
+[tool.coverage.run]
+source = ["rffm_wetspa"]

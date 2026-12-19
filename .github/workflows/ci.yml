@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Fortran core (build, unit tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install gfortran and CMake
+        run: sudo apt-get update && sudo apt-get install -y gfortran cmake
+      - name: Build (Release, warnings shown)
+        run: |
+          cmake -S core -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure
+      - name: Unit tests with runtime checks (Debug)
+        run: |
+          cmake -S core -B build-debug -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build-debug -j
+          ctest --test-dir build-debug --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wetspa-linux-x86_64
+          path: build/wetspa
+
+  python:
+    name: Python package (lint, tests)
+    needs: core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: wetspa-linux-x86_64
+          path: bin
+      - run: chmod +x bin/wetspa && sudo apt-get install -y libgfortran5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: python -m pip install -e "python[dev]"
+      - name: Lint
+        working-directory: python
+        run: |
+          ruff check . ../tools
+          ruff format --check . ../tools
+      - name: Tests (end-to-end runs use the compiled core)
+        working-directory: python
+        env:
+          RFFM_WETSPA_BIN: ${{ github.workspace }}/bin/wetspa
+        run: pytest --cov --cov-report=term-missing
+
+  regression:
+    name: Regression against the legacy model
+    needs: core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: wetspa-linux-x86_64
+          path: bin
+      - run: chmod +x bin/wetspa && sudo apt-get update && sudo apt-get install -y gfortran
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "pydantic>=2.6"
+      - name: Legacy vs new core (no snow)
+        run: python tools/legacy_harness/run_regression.py --wetspa bin/wetspa --work /tmp/reg
+      - name: Legacy vs new core (snow)
+        run: python tools/legacy_harness/run_regression.py --wetspa bin/wetspa --work /tmp/reg-snow --snow --steps 300
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t rffm-wetspa .
+      - run: docker run --rm rffm-wetspa wetspa --version

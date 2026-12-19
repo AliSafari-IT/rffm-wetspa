@@ -110,3 +110,18 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# ---- RFFM integration (core/, python/) ----
+.build/
+build-*/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+# model run outputs
+output/
+rffm-output/
