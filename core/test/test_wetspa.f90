@@ -1,0 +1,191 @@
+!> Unit tests for the WetSpa core. Run with `ctest` or `fpm test`.
+program test_wetspa
+  use wetspa_kinds, only: dp
+  use wetspa_processes
+  use wetspa_iuh
+  use wetspa_calendar
+  implicit none
+  integer :: failures = 0, checks = 0
+
+  call test_interception_capacity()
+  call test_water_balance_closes()
+  call test_no_percolation_below_field_capacity()
+  call test_drainage_stops_at_field_capacity()
+  call test_saturation_excess()
+  call test_snow_accumulates_below_threshold()
+  call test_iuh_shape()
+  call test_cell_uh_normalised()
+  call test_river_uh_normalised()
+  call test_calendar()
+
+  write (*, '(i0,a,i0,a)') checks - failures, ' of ', checks, ' checks passed'
+  if (failures > 0) error stop 1
+
+contains
+
+  subroutine check(cond, name)
+    logical, intent(in) :: cond
+    character(*), intent(in) :: name
+    checks = checks + 1
+    if (.not. cond) then
+      failures = failures + 1
+      write (*, '(a)') 'FAIL: '//name
+    end if
+  end subroutine check
+
+  function loam() result(p)
+    type(cell_params_t) :: p
+    p = cell_params_t(runoff_co=0.3_dp, field_capacity=150.0_dp, porosity=250.0_dp, wilting=60.0_dp, &
+      residual=20.0_dp, conductivity=10.0_dp*24, pore_index=4.0_dp, depression=2.0_dp, interc_min=0.5_dp, &
+      interc_max=2.0_dp, slope=0.05_dp, k_imp=0.0_dp)
+  end function loam
+
+  subroutine test_interception_capacity()
+    real(dp) :: lo, hi
+    integer :: d
+    lo = huge(1.0_dp); hi = -huge(1.0_dp)
+    do d = 1, 365
+      lo = min(lo, interception_capacity(0.5_dp, 2.0_dp, d))
+      hi = max(hi, interception_capacity(0.5_dp, 2.0_dp, d))
+    end do
+    call check(lo >= 0.5_dp - 1e-9_dp .and. hi <= 2.0_dp + 1e-6_dp, 'interception capacity within [min, max]')
+    call check(interception_capacity(0.5_dp, 2.0_dp, 179) > interception_capacity(0.5_dp, 2.0_dp, 360), &
+      'interception capacity peaks in summer')
+  end subroutine test_interception_capacity
+
+  !> storage change = rain - actual ET - runoff - percolation - interflow
+  subroutine test_water_balance_closes()
+    type(global_params_t) :: gp
+    type(cell_params_t) :: p
+    type(cell_state_t) :: st
+    type(cell_fluxes_t) :: fx
+    type(nan_memory_t) :: memo
+    real(dp) :: s0, s1, rain, out, err_max
+    integer :: i
+    gp = global_params_t(ki=2.0_dp, k_run=3.0_dp, p_max=100.0_dp)
+    p = loam()
+    st = cell_state_t(soil_moisture=140.0_dp)
+    err_max = 0.0_dp
+    do i = 1, 400
+      rain = merge(25.0_dp*mod(i, 7), 0.0_dp, mod(i, 3) == 0)
+      s0 = st%interception + st%depression + st%soil_moisture
+      call cell_step(gp, p, 24.0_dp, mod(i, 365) + 1, rain, 3.0_dp, 10.0_dp, st, fx, .false., memo)
+      s1 = st%interception + st%depression + st%soil_moisture
+      out = fx%actual_et + fx%surface_runoff + fx%percolation + fx%interflow
+      err_max = max(err_max, abs((s1 - s0) - (rain - out)))
+    end do
+    call check(err_max < 1.0e-9_dp, 'cell water balance closes')
+  end subroutine test_water_balance_closes
+
+  subroutine test_no_percolation_below_field_capacity()
+    type(cell_state_t) :: st
+    type(cell_fluxes_t) :: fx
+    type(nan_memory_t) :: memo
+    st = cell_state_t(soil_moisture=100.0_dp)
+    call cell_step(global_params_t(), loam(), 24.0_dp, 100, 0.0_dp, 2.0_dp, 10.0_dp, st, fx, .false., memo)
+    call check(fx%percolation == 0.0_dp .and. fx%interflow == 0.0_dp, 'no percolation/interflow below field capacity')
+    call check(fx%evap_soil > 0.0_dp .and. fx%evap_soil < 2.0_dp, 'soil evaporation reduced below field capacity')
+  end subroutine test_no_percolation_below_field_capacity
+
+  subroutine test_drainage_stops_at_field_capacity()
+    ! A very permeable, steep, wet cell over a long step: drainage alone would empty it.
+    type(cell_state_t) :: st
+    type(cell_fluxes_t) :: fx
+    type(nan_memory_t) :: memo
+    type(cell_params_t) :: p
+    type(global_params_t) :: gp
+    p = loam(); p%conductivity = 500.0_dp; p%slope = 0.3_dp
+    gp = global_params_t(); gp%ki = 8.0_dp
+    st = cell_state_t(soil_moisture=200.0_dp)
+    call cell_step(gp, p, 24.0_dp, 100, 0.0_dp, 3.0_dp, 10.0_dp, st, fx, .false., memo)
+    call check(abs(st%soil_moisture - p%field_capacity) < 1e-9_dp, 'drainage stops at field capacity')
+    call check(fx%percolation > 0.0_dp .and. fx%interflow >= 0.0_dp, 'drainage split into percolation and interflow')
+  end subroutine test_drainage_stops_at_field_capacity
+
+  subroutine test_saturation_excess()
+    type(cell_state_t) :: st
+    type(cell_fluxes_t) :: fx
+    type(nan_memory_t) :: memo
+    type(cell_params_t) :: p
+    p = loam(); p%depression = 0.0_dp
+    st = cell_state_t(soil_moisture=240.0_dp)   ! > 0.9 * porosity
+    call cell_step(global_params_t(), p, 24.0_dp, 100, 30.0_dp, 0.0_dp, 10.0_dp, st, fx, .false., memo)
+    call check(abs(fx%surface_runoff - fx%net_rain) < 1e-12_dp .and. fx%infiltration == 0.0_dp, &
+      'all net rain runs off on saturated soil')
+  end subroutine test_saturation_excess
+
+  subroutine test_snow_accumulates_below_threshold()
+    type(cell_state_t) :: st
+    type(cell_fluxes_t) :: fx
+    type(nan_memory_t) :: memo
+    type(global_params_t) :: gp
+    gp = global_params_t(t0=0.0_dp, k_snow=3.0_dp, k_rain=0.01_dp)
+    st = cell_state_t(soil_moisture=140.0_dp)
+    call cell_step(gp, loam(), 24.0_dp, 10, 12.0_dp, 1.0_dp, -5.0_dp, st, fx, .false., memo)
+    call check(abs(st%snow - 12.0_dp) < 1e-12_dp .and. fx%surface_runoff == 0.0_dp, 'precipitation stored as snow')
+    call cell_step(gp, loam(), 24.0_dp, 11, 0.0_dp, 1.0_dp, 2.0_dp, st, fx, .false., memo)
+    call check(abs(fx%snowmelt - 6.0_dp) < 1e-12_dp .and. abs(st%snow - 6.0_dp) < 1e-12_dp, 'degree-day snowmelt')
+    st%snow = 0.0_dp
+    call cell_step(gp, loam(), 24.0_dp, 12, 0.0_dp, 1.0_dp, 2.0_dp, st, fx, .false., memo)
+    call check(fx%snowmelt == 0.0_dp, 'no melt without snow (legacy carried the last melt over)')
+  end subroutine test_snow_accumulates_below_threshold
+
+  subroutine test_iuh_shape()
+    real(dp) :: total, peak_t, peak, u
+    integer :: m
+    total = 0.0_dp; peak = 0.0_dp; peak_t = 0.0_dp
+    do m = 1, 2000
+      u = iuh_ordinate(3.0_dp, 10.0_dp, real(m, dp)*0.05_dp)
+      total = total + u*0.05_dp
+      if (u > peak) then
+        peak = u; peak_t = m*0.05_dp
+      end if
+    end do
+    call check(abs(total - 1.0_dp) < 0.01_dp, 'IUH integrates to 1')
+    call check(peak_t > 4.0_dp .and. peak_t < 10.0_dp, 'IUH peaks before the mean travel time')
+  end subroutine test_iuh_shape
+
+  subroutine test_cell_uh_normalised()
+    logical :: active(2, 3)
+    real(dp) :: t0(2, 3), dl(2, 3), s
+    type(uh_set_t) :: uh
+    integer :: i, k
+    active = .true.; active(2, 3) = .false.
+    t0 = reshape([2.0_dp, 5.0_dp, 9.0_dp, 30.0_dp, 60.0_dp, -1.0_dp], [2, 3])
+    dl = 0.6_dp*t0
+    do i = 1, 2
+      call build_cell_uh(active, t0, dl, merge(1, 24, i == 1), 1000, .false., uh)
+      call check(uh%n == 5, 'one cell IUH per active cell')
+      do k = 1, uh%n
+        s = sum(uh%values(uh%offset(k):uh%offset(k) + uh%kmax(k) - uh%kmin(k)))
+        call check(abs(s - 1.0_dp) < 2.0e-3_dp, 'cell IUH sums to 1')
+      end do
+    end do
+  end subroutine test_cell_uh_normalised
+
+  subroutine test_river_uh_normalised()
+    integer :: link(2, 2)
+    real(dp) :: t0(2, 2), dl(2, 2), s
+    type(uh_set_t) :: uh
+    integer :: k
+    link = reshape([1, 1, 2, -1], [2, 2])
+    t0 = reshape([3.0_dp, 4.0_dp, 8.0_dp, 0.0_dp], [2, 2])
+    dl = 0.5_dp*t0
+    call build_river_uh(link, t0, dl, 2, 1, .false., uh)
+    call check(uh%n == 2, 'one river IUH per link')
+    do k = 1, uh%n
+      s = sum(uh%values(uh%offset(k):uh%offset(k) + uh%kmax(k) - uh%kmin(k)))
+      call check(s > 0.95_dp .and. s < 1.0001_dp, 'river IUH sums to ~1')
+    end do
+  end subroutine test_river_uh_normalised
+
+  subroutine test_calendar()
+    type(legacy_calendar_t) :: cal
+    call check(day_of_year(2001, 3, 1) == 60, 'doy 1 March non-leap')
+    call check(day_of_year(2000, 3, 1) == 61, 'doy 1 March 2000')
+    call check(day_of_year(1900, 3, 1) == 60, '1900 is not a leap year')
+    call check(cal%doy(2000, 3, 1) == 61, 'legacy calendar leap year')
+    call check(cal%doy(2001, 3, 1) == 61, 'legacy calendar keeps 29 February after a leap year')
+  end subroutine test_calendar
+
+end program test_wetspa
