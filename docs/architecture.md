@@ -74,6 +74,47 @@ corrected mode; that is tracked as a follow-up.
 Parameters calibrated with the legacy model should be re-checked (and, if needed,
 recalibrated) before being used in the corrected mode.
 
+## Semi-distributed model
+
+`model = 'semi'` (#3) lumps each subbasin into one store. It is the first step of the
+calibration workflow decided in #17: about as many times faster than the distributed
+model as a subbasin has cells, so wide parameter ranges can be searched before the
+distributed model is calibrated within the narrowed ranges.
+
+**Corrected mode** runs the distributed machinery on an aggregated grid, so a
+parameter means the same in both variants:
+
+* one cell per subbasin, with the plain mean of the converted parameters of its
+  active cells (soil stores in mm, conductivity per step, k_imp);
+* forcing per subbasin: station series weighted by the share of the subbasin's cells
+  in each Thiessen polygon;
+* the subbasin IUH: the cell IUHs weighted by runoff coefficient and normalised (to
+  the basin outlet for `outlet` routing, to the subbasin river for `river` routing);
+* the subbasin cell stands for its cell count in the routed area, the catchment
+  averages and the groundwater recharge, so groundwater reservoirs, river routing and
+  gauges are those of the distributed model;
+* maps: the subbasin value is painted on all its cells.
+
+Soil evaporation comes from the pervious part only, es·(1 − k_imp), as in the legacy
+semi-distributed program; in corrected mode this also applies to distributed cells
+with k_imp > 0 that are not urban.
+
+**Legacy mode** reproduces the legacy chain `Mean_SP.f90` → `RelDir_VMM_Subbasins_P_PET_T.f90`
+→ `WetSpa_SemiDist.f90` (module `wetspa_semi`), including what differs from the
+corrected mode:
+
+| | Legacy semi-distributed | Corrected semi-distributed |
+|---|---|---|
+| Mean parameters | Raw grids, single precision, rounded as in `Mean_SP.txt`; all cells with a runoff coefficient ≥ 0 | Converted parameters of the active cells, double precision |
+| Impervious fraction | Share of urban cells × one catchment value (urban cell with the lowest runoff coefficient) | Mean k_imp of the cells (per-cell rule of #2) |
+| Interflow, groundwater | Ki and Kg scaled per subbasin by (S/S̄)² and (S/S̄)^GWS_Exp; linear reservoir | Distributed rules: Kg scaled by slope, reservoir exponent GWS_Exp |
+| Initial soil moisture (k_ss < 0) | Sum (not mean) of `moisture.asc` over the subbasin | Mean |
+| Gauges, maps | None | As distributed |
+
+GWS_Exp therefore means different things: a slope-scaling exponent in the legacy
+semi-distributed model, the reservoir exponent everywhere else. Parameters from legacy
+semi-distributed calibrations should be re-checked before use.
+
 ## Model options (decided in #17)
 
 These options are offered when WetSpa is picked in the platform's model selector
@@ -81,7 +122,7 @@ These options are offered when WetSpa is picked in the platform's model selector
 
 | Option | Decision |
 |---|---|
-| Variants | **Both.** Semi-distributed (subbasin-lumped, #3) and fully distributed. They are used as a two-step calibration workflow: calibrate the fast semi-distributed model first to narrow the parameter ranges, then calibrate the fully distributed model within those ranges (#4). Calibrating the distributed model from wide ranges takes far longer |
+| Variants | **Both** (`model = 'semi'` or `'distributed'`). Semi-distributed (subbasin-lumped, #3, implemented) and fully distributed. They are used as a two-step calibration workflow: calibrate the fast semi-distributed model first to narrow the parameter ranges, then calibrate the fully distributed model within those ranges (#4). Calibrating the distributed model from wide ranges takes far longer |
 | Mode | **Corrected** is the only mode in the UI. `legacy_compat` stays available through the API and CLI to reproduce old studies, and for the regression tests |
 | Routing | **`river`** is the default, so gauges and nested evaluation work without extra steps; `outlet` remains selectable |
 | Optional schemes | Antecedent runoff (#8) and Boussinesq recession (#9) are **hidden in the UI** and marked experimental in the API/CLI until the stage-5 evaluation on the test basins shows they improve results |

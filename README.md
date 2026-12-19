@@ -117,7 +117,7 @@ docker build -t rffm-wetspa . && docker run --rm -v "$PWD/demo:/data" rffm-wetsp
 |---|---|
 | Fortran unit tests | `ctest --test-dir build --output-on-failure` |
 | Python lint and tests | `cd python && ruff check . ../tools && pytest` |
-| Regression against the legacy model (needs `gfortran`) | `python tools/legacy_harness/run_regression.py --wetspa build/wetspa` |
+| Regression against the legacy model (needs `gfortran`) | `python tools/legacy_harness/run_regression.py --wetspa build/wetspa`, and with `--model semi` for the semi-distributed model |
 
 CI runs all of them on every pull request. Work on a branch and open a pull request to
 `master`; keep `legacy_compat` results identical to the legacy model unless a change is

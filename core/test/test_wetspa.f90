@@ -20,6 +20,7 @@ program test_wetspa
   call test_snow_accumulates_below_threshold()
   call test_iuh_shape()
   call test_cell_uh_normalised()
+  call test_subbasin_uh()
   call test_river_uh_normalised()
   call test_calendar()
   call test_iuh_cdf()
@@ -311,6 +312,36 @@ contains
       end do
     end do
   end subroutine test_cell_uh_normalised
+
+  !> Subbasin IUH (semi-distributed model): the weighted mean of its cell IUHs,
+  !> normalised; one cell with all the weight gives that cell's IUH.
+  subroutine test_subbasin_uh()
+    logical :: active(2, 3)
+    real(dp) :: t0(2, 3), dl(2, 3), w(2, 3), s
+    integer :: sub(2, 3), i, k, dt
+    type(uh_set_t) :: uh, suh
+    active = .true.
+    t0 = reshape([2.0_dp, 5.0_dp, 9.0_dp, 30.0_dp, 60.0_dp, 12.0_dp], [2, 3])
+    dl = 0.6_dp*t0
+    sub = reshape([1, 1, 2, 2, 2, 2], [2, 3])
+    w = reshape([1.0_dp, 0.0_dp, 0.3_dp, 0.5_dp, 0.2_dp, 0.4_dp], [2, 3])
+    do i = 1, 2
+      dt = merge(1, 24, i == 1)
+      call build_cell_uh(active, t0, dl, dt, 1000, .false., uh, sub=sub, weight=w, nsubs=2, sub_uh=suh)
+      call check(suh%n == 2, 'one IUH per subbasin')
+      do k = 1, 2
+        s = sum(suh%values(suh%offset(k):suh%offset(k) + suh%kmax(k) - suh%kmin(k)))
+        call check(abs(s - 1.0_dp) < 1.0e-9_dp, 'subbasin IUH sums to 1')
+      end do
+      ! subbasin 1: only cell (1,1) has weight
+      call check(suh%kmin(1) >= uh%kmin(1) .and. suh%kmax(1) <= uh%kmax(1), 'subbasin IUH within its cell IUH')
+      call check(maxval(abs(suh%values(suh%offset(1):suh%offset(1) + suh%kmax(1) - suh%kmin(1)) - &
+        uh%values(uh%offset(1) + suh%kmin(1) - uh%kmin(1):uh%offset(1) + suh%kmax(1) - uh%kmin(1)))) < 2.0e-3_dp, &
+        'single-weight subbasin IUH equals the cell IUH')
+      ! subbasin 2 is slower than the fast cell (1,2)... and peaks after subbasin 1
+      call check(suh%kmax(2) > suh%kmax(1), 'slower subbasin has the longer IUH')
+    end do
+  end subroutine test_subbasin_uh
 
   subroutine test_river_uh_normalised()
     integer :: link(2, 2)

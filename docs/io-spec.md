@@ -19,6 +19,7 @@ executable. Relative paths in a JSON file are relative to that file.
   "obs_discharge_file": "Q.txt",
   "output_dir": "output",
   "dt_hours": 24,
+  "model": "distributed",
   "routing": "river",
   "legacy_compat": false,
   "parameters": {"ki": 1.55, "kg": 0.0131, "k_ss": 1.02, "k_ep": 1.18, "g0": 8.7,
@@ -33,6 +34,7 @@ executable. Relative paths in a JSON file are relative to that file.
 | Key | Meaning |
 |---|---|
 | `dt_hours` | Model time step, whole hours ≥ 1; must match the station tables |
+| `model` | `distributed` (default): every grid cell. `semi`: one lumped store per subbasin, for fast first calibrations (see architecture.md, [Semi-distributed model](architecture.md#semi-distributed-model)). Same inputs and outputs; maps show each subbasin's value on its cells. With `legacy_compat` it has no gauges or maps |
 | `routing` | `river` (default): cell IUH to the subbasin river, then river IUH; needed for gauges. `outlet`: cell IUH straight to the outlet (the original default; legacy projects keep their own choice when imported) |
 | `runoff_scheme` | `original` (default): C·(θ/θs)^α. `antecedent`: once the antecedent effective rainfall CPe exceeds `m7`, pervious cells use 1 − exp(−PI/`m8`), PI in mm/h (science-roadmap.md, package 6). Not allowed with `legacy_compat` |
 | `legacy_compat` | Reproduce the legacy model exactly (see legacy-review.md) |
@@ -120,7 +122,7 @@ steps; the other tables must have at least as many rows.
 | `balance.csv` | `time, rain_mm, interception_mm, soil_moisture_mm, infiltration_mm, et_mm, percolation_mm, surface_runoff_mm, interflow_mm, groundwater_flow_mm, total_runoff_mm, groundwater_storage_mm[, temp_c]`: catchment averages per step (storages are states) |
 | `maps/<variable>_<n>.asc` | Requested maps, numbered per variable in configuration order |
 | `gauges.csv` | With gauges: `time`, then per gauge `<name>_qs_m3s, <name>_qi_m3s, <name>_qg_m3s, <name>_q_m3s[, <name>_q_obs_m3s]` |
-| `run.json` | Model version, cells, subbasins, steps, routing, runoff scheme, mode, NaN replacements, runtime; with gauges also `downstream_subbasin` (receiving subbasin per subbasin, 0 = leaves the catchment) and `gauges` (name, subbasin, upstream subbasins, area in km²) |
+| `run.json` | Model version, variant (`distributed`/`semi`, the `model` key), grid cells, subbasins, steps, routing, runoff scheme, mode, NaN replacements, runtime; with gauges also `downstream_subbasin` (receiving subbasin per subbasin, 0 = leaves the catchment) and `gauges` (name, subbasin, upstream subbasins, area in km²) |
 | `uh_cell.txt`, `uh_river.txt` | Unit hydrographs (`write_uh`) |
 | `config.nml`, `wetspa.log` | Exact configuration used and the console log (Python runner) |
 

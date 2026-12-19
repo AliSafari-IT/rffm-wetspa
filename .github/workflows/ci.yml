@@ -79,6 +79,10 @@ jobs:
         run: python tools/legacy_harness/run_regression.py --wetspa bin/wetspa --work /tmp/reg
       - name: Legacy vs new core (snow)
         run: python tools/legacy_harness/run_regression.py --wetspa bin/wetspa --work /tmp/reg-snow --snow --steps 300
+      - name: Legacy regression, semi-distributed
+        run: python tools/legacy_harness/run_regression.py --wetspa bin/wetspa --work /tmp/reg-semi --model semi
+      - name: Legacy regression, semi-distributed with snow
+        run: python tools/legacy_harness/run_regression.py --wetspa bin/wetspa --work /tmp/reg-semi-snow --model semi --snow --steps 300
 
   docker:
     name: Docker image

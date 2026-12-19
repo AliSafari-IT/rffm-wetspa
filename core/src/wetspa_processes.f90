@@ -354,7 +354,13 @@ contains
         fx%evap_soil = max(0.0_dp, pet - fx%evap_interception - fx%evap_depression)
       end if
     end if
-    if (cp%interc_max < URBAN_INTERC_MAX) fx%evap_soil = fx%evap_soil*URBAN_ET_FACTOR
+    if (cp%interc_max < URBAN_INTERC_MAX) then
+      fx%evap_soil = fx%evap_soil*URBAN_ET_FACTOR
+    else if (.not. legacy .and. cp%k_imp > 0.0_dp) then
+      ! Only the pervious part evaporates soil water: cells with an imperviousness
+      ! grid, and semi-distributed subbasins (mean k_imp, as WetSpa_SemiDist.f90).
+      fx%evap_soil = fx%evap_soil*(1.0_dp - cp%k_imp)
+    end if
     ! Legacy: evaporation was not limited by the water available above the residual content.
     if (.not. legacy) fx%evap_soil = min(fx%evap_soil, max(0.0_dp, st%soil_moisture - cp%residual))
 

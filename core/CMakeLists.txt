@@ -18,6 +18,7 @@ add_library(wetspa_core
   src/wetspa_calendar.f90
   src/wetspa_iuh.f90
   src/wetspa_network.f90
+  src/wetspa_semi.f90
   src/wetspa_config.f90
   src/wetspa_model.f90
 )

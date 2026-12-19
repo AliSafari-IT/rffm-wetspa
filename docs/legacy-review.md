@@ -11,7 +11,8 @@ the default (corrected) mode.
 | Group | Files | Status |
 |---|---|---|
 | Fully distributed model (2018) | `WetSpa_FullDist.f90`, `WetSpa_Module.f90` | **Ported** to `core/` |
-| Semi-distributed models (2009–2018) | `model1.f90`, `model2.f90`, `VMM_Model1_2018.f90`, `VMM_Model2_2018*.f90`, `RelDir_VMM_*` | Not yet ported (see roadmap issue) |
+| Semi-distributed model (2009–2018) | `WetSpa_SemiDist.f90` (= `RelDir_VMM_Model1_PEST.f90`), `model1.f90`, `VMM_Model1_2018.f90`, with `Mean_SP.f90` and `RelDir_VMM_Subbasins_P_PET_T.f90` | **Ported** (#3): `model = 'semi'`; legacy mode reproduces the chain (regression) |
+| Fully distributed variants (2009–2018) | `model2.f90`, `VMM_Model2_2018*.f90`: despite the series names, "Model2" is the fully distributed model, "Model1" the semi-distributed one | Superseded by the 2018 port |
 | Pre/post-processing | `iuh.f90`, `mean*.f90`, `Subbasins_P_PET_T*.f90`, `water_balance.f90`, `FloodFrequencyAnalysis.f90` | IUH ported; others not needed by the core |
 | Calibration / evaluation | `*_PEST*.f90`, `Model_Evaluator.f90`, `CalVal_Evalu.f90`, `VMM_Evaluation*.f90` | Replaced by `rffm_wetspa.metrics` |
 | Per-basin copies | `DeAA/`, `Molenbeek1/`, `Slovakia/`, `TestBasin/`, `Kerkebeek/`, ... | Copies of the same sources; reference only |
@@ -100,3 +101,16 @@ routing modes, with and without snow. CI runs this on every pull request.
 The harness works around defects 2, 5 and 8 so that the comparison is well defined
 (it runs the legacy model twice, strips the `thiessen_t.asc` header and uses rivers
 wide enough to stay inside the legacy array bounds).
+
+`--model semi` does the same for the semi-distributed model: it runs `WetSpa_FullDist`
+for the subbasin IUH files, then `Mean_SP`, `RelDir_VMM_Subbasins_P_PET_T` and
+`WetSpa_SemiDist`, and compares with `model = 'semi'`. Those programs spell their paths
+in mixed case, so the harness lowercases every file name in its copy and runs them in
+a lowercase project tree; it also patches three Intel Fortran extensions that gfortran
+rejects (an empty `Print*,`, an implicitly real `Q_exist`, a real hour column written
+with an `I` edit). The same 8 cases agree within the precision of the legacy files.
+
+Two legacy details only show up in the semi-distributed chain: every intermediate
+file (`Mean_SP.txt`, `Subbasin_*.txt`, `UH_Sub_*.txt`) is rounded to its print format
+and read back, and the IUH routine carries the daily aggregation range of one cell
+into the start and end search of the next. Legacy mode reproduces both.
