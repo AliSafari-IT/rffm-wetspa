@@ -139,9 +139,8 @@ Implementation:
 * unit tests: the scheme is identical to the original below m7, C_at → 1 for intense
   rain, and the water balance still closes.
 
-**Open question:** the papers do not say how CPe is reset between events (e.g. emptied
-after N dry hours, or a decaying store). This must be settled before the code is
-written.
+**Reset between events (decided 2026-12-19):** CPe is emptied once it has not rained for
+`cpe_reset_hours` hours (default 24 h, configurable). The papers do not specify a reset.
 
 ## 7. Per-subbasin baseflow recession ([T] ch. 5, [J2] Eq. 4–9)
 
@@ -212,7 +211,7 @@ distributed model earns its cost, which is a useful argument for platform users.
 
 ## Model owner decisions
 
-1. How is CPe reset between events (package 6)?
+1. ~~How is CPe reset between events?~~ Decided: emptied after `cpe_reset_hours` dry hours.
 2. Should `antecedent` and `boussinesq` become the defaults once the DMIP2 results
    confirm them, or stay options?
 3. Is the thesis code for the modified model and the ARIMA/PEST scripts
