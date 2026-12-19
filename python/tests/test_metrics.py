@@ -34,3 +34,52 @@ def test_log_nse_handles_flows_below_one():
 def test_constant_observations_are_rejected():
     with pytest.raises(ValueError, match="constant"):
         metrics.nse([1.0, 2.0], [3.0, 3.0])
+
+
+def test_thesis_measures_perfect_fit():
+    obs = [1.0, 3.0, 2.0, 8.0, 4.0]
+    assert metrics.model_bias(obs, obs) == pytest.approx(0.0)
+    assert metrics.modified_correlation(obs, obs) == pytest.approx(1.0)
+    assert metrics.nse_high(obs, obs) == pytest.approx(1.0)
+    assert metrics.aggregated_measure(obs, obs) == pytest.approx(1.0)
+    assert metrics.am_category(1.0) == "excellent"
+
+
+def test_aggregated_measure_matches_definition():
+    obs = [1.0, 3.0, 2.0, 8.0, 4.0]
+    sim = [1.5, 2.5, 2.5, 6.0, 4.5]
+    expected = (
+        metrics.modified_correlation(sim, obs)
+        + metrics.nse(sim, obs)
+        + 1
+        - abs(metrics.model_bias(sim, obs))
+    ) / 3
+    assert metrics.aggregated_measure(sim, obs) == pytest.approx(expected)
+
+
+def test_modified_correlation_penalises_wrong_variance():
+    obs = [1.0, 3.0, 2.0, 8.0, 4.0]
+    damped = [2.0 + 0.5 * (v - 2.0) for v in obs]  # perfectly correlated, half the spread
+    assert metrics.correlation(damped, obs) == pytest.approx(1.0)
+    assert metrics.modified_correlation(damped, obs) == pytest.approx(0.5)
+
+
+def test_nse_high_weights_peaks():
+    obs = [1.0, 1.0, 1.0, 10.0]
+    miss_peak = [1.0, 1.0, 1.0, 7.0]
+    miss_base = [1.0, 1.0, 4.0, 10.0]  # same squared error, at low flow
+    assert metrics.nse(miss_peak, obs) == pytest.approx(metrics.nse(miss_base, obs))
+    assert metrics.nse_high(miss_peak, obs) < metrics.nse_high(miss_base, obs)
+
+
+@pytest.mark.parametrize(
+    "am,cat",
+    [(0.9, "excellent"), (0.8, "very good"), (0.6, "good"), (0.5, "poor"), (0.2, "very poor")],
+)
+def test_am_categories(am, cat):
+    assert metrics.am_category(am) == cat
+
+
+def test_durbin_watson():
+    assert metrics.durbin_watson([1.0, -1.0] * 50) > 3.5  # negatively correlated
+    assert metrics.durbin_watson([1.0] * 50 + [2.0] * 50) < 0.1  # strongly positive
