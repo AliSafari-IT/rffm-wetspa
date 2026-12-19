@@ -1,0 +1,84 @@
+# Architecture
+
+WetSpa is a **distributed hydrological (rainfall-runoff) model**. In the RFFM Platform it
+turns rainfall, evapotranspiration and temperature over a catchment into river
+discharge hydrographs, plus maps of runoff, recharge, soil moisture and ET. Those
+hydrographs are the upstream boundary conditions of the hydraulic models
+(HEC-RAS, LISFLOOD-FP) run by `rffm-simulation-engine`.
+
+```
+            rffm-data-pipeline                       rffm-backend-api
+  DEM, soil, land use, stations ──► WetSpa grids     scenario: parameters,
+  P / PET / T series            ──► station tables   periods, routing, maps
+                     │                                        │
+                     ▼                                        ▼
+               ┌──────────────────── rffm-wetspa ─────────────────────┐
+               │  rffm_wetspa (Python)                                │
+               │   WetSpaConfig ─► config.nml ─► wetspa (Fortran) ─┐  │
+               │   results / metrics ◄── discharge.csv, balance.csv ┘ │
+               └──────────────────────────────────────────────────────┘
+                     │ hydrographs                         │ maps, metrics
+                     ▼                                     ▼
+        rffm-simulation-engine (boundary conditions)   rffm-frontend-ui
+```
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `core/src/wetspa_kinds.f90` | Kinds and constants |
+| `core/src/wetspa_processes.f90` | Cell processes: one `pure`-style step per cell, no I/O, no globals |
+| `core/src/wetspa_iuh.f90` | Unit hydrographs (cell and river) |
+| `core/src/wetspa_calendar.f90` | Day of year (Gregorian, or legacy rule) |
+| `core/src/wetspa_io.f90` | ESRI ASCII grids, station tables, file helpers |
+| `core/src/wetspa_config.f90` | Namelist configuration and validation |
+| `core/src/wetspa_model.f90` | Driver: load, cell loop, groundwater and routing, outputs |
+| `core/app/main.f90` | `wetspa <config.nml>` (non-interactive, exit code 0/1/2) |
+| `core/test/` | Fortran unit tests (`ctest`) |
+| `python/src/rffm_wetspa/` | Config model, runner, readers, metrics, legacy importer, synthetic basins, CLI |
+| `tools/legacy_harness/` | Regression against the legacy code |
+| `legacy/` | Original code and data, unchanged |
+
+## Data flow inside the core
+
+1. **Load** (`load_cells`): read every grid, convert soil properties to mm over the root
+   depth and conductivity to mm per time step, select active cells, and pack them
+   (row-major order) into arrays of `cell_params_t`. Grids are then freed.
+2. **Unit hydrographs**: one cell IUH per active cell (from `t0_h/delta_h` for routing
+   `outlet`, `t0_s/delta_s` for `river`) and one river IUH per stream link.
+3. **Forcing** (`load_forcing`): station tables; each cell reads its station through the
+   Thiessen codes. Step 0 is a warm-up step without forcing (legacy convention).
+4. **Cell loop**: for each cell, for each step: `cell_step` → route surface runoff and
+   interflow with the cell IUH → accumulate catchment and subbasin series and maps.
+5. **Groundwater and river routing**: per step and subbasin, reservoir outflow and
+   evaporation, routed with the river IUH (and, for `river` routing, the subbasin
+   surface runoff and interflow).
+6. **Outputs**: `discharge.csv`, `balance.csv`, `maps/*.asc`, `run.json`.
+
+The cell loop is the hot spot (cells × steps). Cells are independent apart from the
+legacy carry-over values, so the loop can be parallelised over cells (OpenMP) in the
+corrected mode; that is tracked as a follow-up.
+
+## Two modes
+
+| | `legacy_compat = .false.` (default) | `legacy_compat = .true.` |
+|---|---|---|
+| Purpose | Production runs in RFFM | Reproduce published / calibrated legacy results |
+| Defects of [legacy-review.md](legacy-review.md) | Fixed (except 9 and 20) | Reproduced |
+| Water balance | Closes per cell (unit-tested) | As legacy |
+| Verified by | Unit tests, end-to-end tests | Regression against the legacy binary |
+
+Parameters calibrated with the legacy model should be re-checked (and, if needed,
+recalibrated) before being used in the corrected mode.
+
+## Extending the model
+
+* **A new process or equation**: add it to `wetspa_processes.f90` as a separate
+  procedure called from `cell_step`, with a parameter in `global_params_t` or
+  `cell_params_t`, a switch in the namelist, and a unit test. Keep the legacy path as
+  the default until the change is reviewed.
+* **New inputs** (e.g. gridded rainfall instead of Thiessen stations): add a reader in
+  `wetspa_io.f90` and a forcing source in `load_forcing`; the cell loop only sees
+  `rain`, `pet` and `temp` per cell and step.
+* **New outputs**: accumulate in the cell or groundwater loop and write in
+  `write_outputs`; add the column to [io-spec.md](io-spec.md) and the Python readers.
