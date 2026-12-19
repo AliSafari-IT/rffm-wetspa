@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 MapVariable = Literal["runoff", "interflow", "recharge", "moisture", "evapotranspiration"]
 Routing = Literal["outlet", "river"]
+RunoffScheme = Literal["original", "antecedent"]
 
 
 class Parameters(BaseModel):
@@ -39,6 +40,13 @@ class Parameters(BaseModel):
         100.0, gt=0, description="Rainfall intensity where the exponent is 1 (mm/step)"
     )
     gws_exp: float = Field(1.0, gt=0, description="Groundwater outflow exponent (1 = linear)")
+    m7: float | None = Field(None, ge=0, description="Antecedent runoff scheme: CPe threshold (mm)")
+    m8: float | None = Field(
+        None, gt=0, description="Antecedent runoff scheme: rainfall-intensity scaling (mm/h)"
+    )
+    cpe_reset_hours: float = Field(
+        24.0, gt=0, description="Antecedent runoff scheme: CPe is emptied after this many dry hours"
+    )
 
     @property
     def snow(self) -> bool:
@@ -59,6 +67,16 @@ class MapRequest(BaseModel):
         if self.end < self.start:
             raise ValueError("map end is before start")
         return self
+
+
+class Gauge(BaseModel):
+    """A discharge gauge at the outlet of a subbasin (its stream link)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(pattern=r"^[A-Za-z0-9_]{1,32}$")
+    subbasin: int = Field(ge=1, description="Subbasin (link) id whose outlet the gauge is on")
+    obs_file: Path | None = Field(None, description="Observed discharge (m3/s), station table")
 
 
 def _stamp(t: datetime) -> int:
@@ -82,12 +100,14 @@ class WetSpaConfig(BaseModel):
     obs_discharge_file: Path | None = None
     output_dir: Path = Path("output")
     dt_hours: int = Field(24, ge=1)
-    routing: Routing = "outlet"
+    routing: Routing = "river"
+    runoff_scheme: RunoffScheme = "original"
     legacy_compat: bool = False
     quiet: bool = False
     write_uh: bool = False
     parameters: Parameters = Field(default_factory=Parameters)
     maps: list[MapRequest] = Field(default_factory=list)
+    gauges: list[Gauge] = Field(default_factory=list)
 
     @field_validator("title")
     @classmethod
@@ -100,6 +120,26 @@ class WetSpaConfig(BaseModel):
     def _temperature(self) -> WetSpaConfig:
         if self.parameters.snow and self.temp_file is None:
             raise ValueError("temp_file is required when parameters.k_snow >= 0 (snow enabled)")
+        return self
+
+    @model_validator(mode="after")
+    def _gauges(self) -> WetSpaConfig:
+        names = [g.name for g in self.gauges]
+        if len(set(names)) != len(names):
+            raise ValueError("gauge names must be unique")
+        if self.gauges and self.routing != "river":
+            raise ValueError("gauges need routing 'river' (runoff is then kept per subbasin)")
+        return self
+
+    @model_validator(mode="after")
+    def _runoff_scheme(self) -> WetSpaConfig:
+        if self.runoff_scheme == "antecedent":
+            if self.legacy_compat:
+                raise ValueError("runoff_scheme 'antecedent' cannot be used with legacy_compat")
+            if self.parameters.m7 is None or self.parameters.m8 is None:
+                raise ValueError(
+                    "parameters m7 and m8 are required with runoff_scheme 'antecedent'"
+                )
         return self
 
     # ---------------------------------------------------------------- serialisation
@@ -119,6 +159,7 @@ class WetSpaConfig(BaseModel):
                 "temp_file": fix(self.temp_file),
                 "obs_discharge_file": fix(self.obs_discharge_file),
                 "output_dir": fix(self.output_dir),
+                "gauges": [g.model_copy(update={"obs_file": fix(g.obs_file)}) for g in self.gauges],
             }
         )
 
@@ -142,19 +183,30 @@ class WetSpaConfig(BaseModel):
             f"  output_dir = {s(self.output_dir)}",
             f"  dt_hours = {f(self.dt_hours)}",
             f"  routing = {s(self.routing)}",
+            f"  runoff_scheme = {s(self.runoff_scheme)}",
             f"  legacy_compat = {'.true.' if self.legacy_compat else '.false.'}",
             f"  quiet = {'.true.' if self.quiet else '.false.'}",
             f"  write_uh = {'.true.' if self.write_uh else '.false.'}",
         ]
-        params = [f"  {name} = {f(getattr(p, name))}" for name in Parameters.model_fields]
+        params = [
+            f"  {name} = {f(getattr(p, name))}"
+            for name in Parameters.model_fields
+            if getattr(p, name) is not None
+        ]
         maps = []
         for i, m in enumerate(self.maps, start=1):
             maps.append(f"  map_var({i}) = {s(m.variable)}")
             maps.append(f"  map_start({i}) = {_stamp(m.start)}, map_end({i}) = {_stamp(m.end)}")
+        gauges = []
+        for i, g in enumerate(self.gauges, start=1):
+            gauges.append(f"  gauge_name({i}) = {s(g.name)}, gauge_subbasin({i}) = {g.subbasin}")
+            if g.obs_file is not None:
+                gauges.append(f"  gauge_obs_file({i}) = {s(g.obs_file)}")
         return (
             "&run\n" + ",\n".join(run) + "\n/\n"
             "&parameters\n" + ",\n".join(params) + "\n/\n"
             "&maps\n" + ",\n".join(maps) + ("\n" if maps else "") + "/\n"
+            "&gauges\n" + ",\n".join(gauges) + ("\n" if gauges else "") + "/\n"
         )
 
     @classmethod

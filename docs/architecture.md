@@ -29,6 +29,7 @@ hydrographs are the upstream boundary conditions of the hydraulic models
 | `core/src/wetspa_kinds.f90` | Kinds and constants |
 | `core/src/wetspa_processes.f90` | Cell processes: one `pure`-style step per cell, no I/O, no globals |
 | `core/src/wetspa_iuh.f90` | Unit hydrographs (cell and river) |
+| `core/src/wetspa_network.f90` | River network topology from `link` and `t0_h` (for gauges) |
 | `core/src/wetspa_calendar.f90` | Day of year (Gregorian, or legacy rule) |
 | `core/src/wetspa_io.f90` | ESRI ASCII grids, station tables, file helpers |
 | `core/src/wetspa_config.f90` | Namelist configuration and validation |
@@ -53,7 +54,9 @@ hydrographs are the upstream boundary conditions of the hydraulic models
 5. **Groundwater and river routing**: per step and subbasin, reservoir outflow and
    evaporation, routed with the river IUH (and, for `river` routing, the subbasin
    surface runoff and interflow).
-6. **Outputs**: `discharge.csv`, `balance.csv`, `maps/*.asc`, `run.json`.
+6. **Gauges** (optional, `routing = river`): the subbasin flows are also routed to each
+   gauge with unit hydrographs built from travel times to the gauge (see io-spec.md).
+7. **Outputs**: `discharge.csv`, `balance.csv`, `gauges.csv`, `maps/*.asc`, `run.json`.
 
 The cell loop is the hot spot (cells × steps). Cells are independent apart from the
 legacy carry-over values, so the loop can be parallelised over cells (OpenMP) in the
@@ -64,12 +67,27 @@ corrected mode; that is tracked as a follow-up.
 | | `legacy_compat = .false.` (default) | `legacy_compat = .true.` |
 |---|---|---|
 | Purpose | Production runs in RFFM | Reproduce published / calibrated legacy results |
-| Defects of [legacy-review.md](legacy-review.md) | Fixed (except 9 and 20) | Reproduced |
+| Defects of [legacy-review.md](legacy-review.md) | Fixed (9 and 20 per #2) | Reproduced |
 | Water balance | Closes per cell (unit-tested) | As legacy |
 | Verified by | Unit tests, end-to-end tests | Regression against the legacy binary |
 
 Parameters calibrated with the legacy model should be re-checked (and, if needed,
 recalibrated) before being used in the corrected mode.
+
+## Model options (decided in #17)
+
+These options are offered when WetSpa is picked in the platform's model selector
+(see the README roadmap, stage 1).
+
+| Option | Decision |
+|---|---|
+| Variants | **Both.** Semi-distributed (subbasin-lumped, #3) and fully distributed. They are used as a two-step calibration workflow: calibrate the fast semi-distributed model first to narrow the parameter ranges, then calibrate the fully distributed model within those ranges (#4). Calibrating the distributed model from wide ranges takes far longer |
+| Mode | **Corrected** is the only mode in the UI. `legacy_compat` stays available through the API and CLI to reproduce old studies, and for the regression tests |
+| Routing | **`river`** is the default, so gauges and nested evaluation work without extra steps; `outlet` remains selectable |
+| Optional schemes | Antecedent runoff (#8) and Boussinesq recession (#9) are **hidden in the UI** and marked experimental in the API/CLI until the stage-5 evaluation on the test basins shows they improve results |
+| Time step | Hourly for flood events and small basins, daily for long-term water balance; both offered |
+| k_imp (defect 20) | Corrected mode: **per cell**, from an imperviousness grid when given, else from the land-use table. Legacy mode keeps the running maximum (#2, implemented) |
+| IUH length (defect 9) | Corrected mode: **no cap**; each IUH is cut where 99.9 % of its volume has arrived and rescaled to 1, so no water is lost. Legacy mode keeps the cap (#2, implemented) |
 
 ## Extending the model
 

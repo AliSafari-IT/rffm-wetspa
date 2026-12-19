@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from rffm_wetspa.config import WetSpaConfig
-from rffm_wetspa.results import TimeSeries, read_timeseries
+from rffm_wetspa.results import TimeSeries, read_gauges, read_timeseries
 
 ENV_BINARY = "RFFM_WETSPA_BIN"
 
@@ -55,6 +55,12 @@ class RunResult:
     @property
     def balance(self) -> TimeSeries:
         return read_timeseries(self.output_dir / "balance.csv")
+
+    @property
+    def gauges(self) -> dict[str, TimeSeries]:
+        """Discharge per gauge ({} when the run had no gauges)."""
+        path = self.output_dir / "gauges.csv"
+        return read_gauges(path) if path.exists() else {}
 
     def maps(self) -> list[Path]:
         return sorted((self.output_dir / "maps").glob("*.asc"))

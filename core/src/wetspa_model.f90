@@ -8,12 +8,14 @@
 !>   cell IUH (wetspa_iuh)                                   ->  QS, QI at outlet / subbasin river
 !>   subbasin groundwater reservoirs                         ->  QG
 !>   river IUH                                               ->  QS, QI, QG at the outlet
+!>   gauge IUH (river network, travel times to each gauge)   ->  QS, QI, QG at each gauge
 module wetspa_model
   use wetspa_kinds, only: sp, dp, MAX_PATH
   use wetspa_config, only: config_t, MAP_NAMES
   use wetspa_processes, only: cell_params_t, cell_state_t, cell_fluxes_t, nan_memory_t, cell_step, &
-    impervious_fraction
+    impervious_grid
   use wetspa_iuh, only: uh_set_t, build_cell_uh, build_river_uh
+  use wetspa_network, only: river_network_t, build_network
   use wetspa_io
   use wetspa_calendar, only: day_of_year, legacy_calendar_t
   implicit none
@@ -36,8 +38,18 @@ module wetspa_model
     integer, allocatable :: year(:), month(:), day(:), doy(:)
     real(dp), allocatable :: hour(:), stamp(:)       !< stamp = YYYYMMDDHH
     real(dp), allocatable :: p(:, :), e(:, :), t(:, :), qobs(:)
+    real(dp), allocatable :: qobs_g(:, :)            !< observed discharge per gauge (0:nr, ngauges)
     logical :: has_temp = .false., has_obs = .false.
+    logical, allocatable :: has_obs_g(:)
   end type forcing_t
+
+  !> Routing from the subbasins to the gauges.
+  type :: gauges_t
+    type(river_network_t) :: net
+    type(uh_set_t), allocatable :: uh(:)        !< per gauge: one hydrograph per upstream subbasin
+    logical, allocatable :: upstream(:, :)      !< (nsubs, ngauges): subbasin drains through the gauge
+    real(dp), allocatable :: area_km2(:)
+  end type gauges_t
 
 contains
 
@@ -48,6 +60,7 @@ contains
     type(cells_t) :: cells
     type(forcing_t) :: f
     type(uh_set_t) :: cell_uh, river_uh
+    type(gauges_t) :: gauges
     logical, allocatable :: mask(:, :)
     integer :: nsubs, n_iuh_cells, nr, unit
     integer :: count0, count1, rate
@@ -57,6 +70,8 @@ contains
     ! time series (0:nr)
     real(dp), allocatable :: rain_h(:), temp_h(:), interc_h(:), infil_h(:), et_h(:), perc_h(:), &
       rs_h(:), ri_h(:), rg_h(:), gt_h(:), sm_h(:), qs(:), qi(:), qg(:)
+    ! gauge series (0:nr, ngauges)
+    real(dp), allocatable :: qs_g(:, :), qi_g(:, :), qg_g(:, :)
     ! subbasin series (0:nr, nsubs)
     real(dp), allocatable :: perc_s(:, :), pet_s(:, :), et_s(:, :), qs_s(:, :), qi_s(:, :)
     real(dp), allocatable :: maps(:, :, :)
@@ -68,7 +83,7 @@ contains
     call execute_command_line('mkdir -p "'//trim(cfg%output_dir)//'"')
     call say('WetSpa '//model_version//' - '//trim(cfg%title))
 
-    call load_cells(cfg, hdr, cells, mask, nsubs, cell_sub, kg_sub, n_iuh_cells, cell_uh, river_uh)
+    call load_cells(cfg, hdr, cells, mask, nsubs, cell_sub, kg_sub, n_iuh_cells, cell_uh, river_uh, gauges)
     area = hdr%cellsize*hdr%cellsize
     if (cfg%legacy_compat) then
       area = real(int(hdr%cellsize)*int(hdr%cellsize), dp)   ! legacy read the cell size as an integer
@@ -91,6 +106,7 @@ contains
       qi_s(0:nr, nsubs), source=0.0_dp)
     allocate (maps(hdr%nrows, hdr%ncols, max(cfg%nmaps, 1)), source=0.0_dp)
     allocate (nsm(max(cfg%nmaps, 1)), source=0)
+    allocate (qs_g(0:nr, cfg%ngauges), qi_g(0:nr, cfg%ngauges), qg_g(0:nr, cfg%ngauges), source=0.0_dp)
 
     call simulate_cells()
     call groundwater_and_routing()
@@ -102,9 +118,11 @@ contains
     write (unit, '(3a)') '  "model": "wetspa", "version": "', model_version, '",'
     write (unit, '(3a)') '  "title": "', trim(cfg%title), '",'
     write (unit, '(a,i0,a,i0,a,i0,a)') '  "cells": ', cells%n, ', "subbasins": ', nsubs, ', "time_steps": ', nr, ','
-    write (unit, '(a,i0,3a)') '  "dt_hours": ', cfg%dt, ', "routing": "', trim(cfg%routing), '",'
+    write (unit, '(a,i0,5a)') '  "dt_hours": ', cfg%dt, ', "routing": "', trim(cfg%routing), &
+      '", "runoff_scheme": "', trim(cfg%runoff_scheme), '",'
     write (unit, '(3a,i0,a)') '  "legacy_compat": ', trim(merge('true ', 'false', cfg%legacy_compat)), &
       ', "nan_replacements": ', memo%count, ','
+    call write_network_json(unit)
     write (unit, '(a,f12.3)') '  "runtime_seconds": ', real(count1 - count0, dp)/real(rate, dp)
     write (unit, '(a)') '}'
     close (unit)
@@ -263,7 +281,7 @@ contains
     subroutine groundwater_and_routing()
       real(dp), allocatable :: gt_s(:, :), v_eg(:)
       real(dp) :: v_rg, qg_s, eg_max, stamp, base
-      integer :: i, j, k, nt, m, c
+      integer :: i, j, k, nt, m, c, g
 
       allocate (gt_s(0:nr, nsubs), v_eg(nsubs), source=0.0_dp)
       gt_s(0, :) = cfg%params%g0
@@ -286,6 +304,18 @@ contains
           do k = river_uh%kmin(j), river_uh%kmax(j)
             nt = k + i
             if (nt <= nr) qg(nt) = qg(nt) + qg_s*river_uh%ordinate(j, k)
+          end do
+          do g = 1, cfg%ngauges
+            if (.not. gauges%upstream(j, g)) cycle
+            associate (uh => gauges%uh(g))
+              do k = uh%kmin(j), uh%kmax(j)
+                nt = k + i
+                if (nt > nr) exit
+                qg_g(nt, g) = qg_g(nt, g) + qg_s*uh%ordinate(j, k)
+                qs_g(nt, g) = qs_g(nt, g) + qs_s(i, j)*uh%ordinate(j, k)
+                qi_g(nt, g) = qi_g(nt, g) + qi_s(i, j)*uh%ordinate(j, k)
+              end do
+            end associate
           end do
           if (cfg%routing == 'river') then
             do k = river_uh%kmin(j), river_uh%kmax(j)
@@ -313,7 +343,7 @@ contains
     end subroutine groundwater_and_routing
 
     subroutine write_outputs()
-      integer :: u1, u2, i, m
+      integer :: u1, u2, i, m, g
       character(len=MAX_PATH) :: path
       character(len=24) :: ts
       character(len=8) :: suffix
@@ -342,6 +372,29 @@ contains
       end do
       close (u1); close (u2)
 
+      if (cfg%ngauges > 0) then
+        call open_new(u1, join_path(cfg%output_dir, 'gauges.csv'))
+        write (u1, '(a)', advance='no') 'time'
+        do g = 1, cfg%ngauges
+          associate (nm => cfg%gauges(g)%name)
+            write (u1, '(*(a))', advance='no') ',', trim(nm), '_qs_m3s,', trim(nm), '_qi_m3s,', &
+              trim(nm), '_qg_m3s,', trim(nm), '_q_m3s'
+            if (f%has_obs_g(g)) write (u1, '(3a)', advance='no') ',', trim(nm), '_q_obs_m3s'
+          end associate
+        end do
+        write (u1, '(a)') ''
+        do i = 1, nr
+          write (u1, '(a)', advance='no') trim(timestamp(i))
+          do g = 1, cfg%ngauges
+            write (u1, '(4(",",es22.14e3))', advance='no') qs_g(i, g), qi_g(i, g), qg_g(i, g), &
+              qs_g(i, g) + qi_g(i, g) + qg_g(i, g)
+            if (f%has_obs_g(g)) write (u1, '(",",es22.14e3)', advance='no') f%qobs_g(i, g)
+          end do
+          write (u1, '(a)') ''
+        end do
+        close (u1)
+      end if
+
       if (cfg%nmaps > 0) call execute_command_line('mkdir -p "'//trim(join_path(cfg%output_dir, 'maps'))//'"')
       do m = 1, cfg%nmaps
         write (suffix, '(i0)') cfg%maps(m)%seq
@@ -349,6 +402,36 @@ contains
         call write_grid(path, hdr, maps(:, :, m), mask)
       end do
     end subroutine write_outputs
+
+    !> River network and gauges in run.json.
+    subroutine write_network_json(unit)
+      integer, intent(in) :: unit
+      integer :: g, j
+      logical :: first
+      character(len=24) :: num
+      if (cfg%ngauges == 0) return
+      write (unit, '(a)', advance='no') '  "downstream_subbasin": ['
+      do j = 1, nsubs
+        write (unit, '(a,i0)', advance='no') trim(merge(', ', '  ', j > 1)), gauges%net%downstream(j)
+      end do
+      write (unit, '(a)') '],'
+      write (unit, '(a)') '  "gauges": ['
+      do g = 1, cfg%ngauges
+        write (num, '(f16.4)') gauges%area_km2(g)   ! f16.4 keeps the leading zero JSON needs
+        write (unit, '(3a,i0,3a)', advance='no') '    {"name": "', trim(cfg%gauges(g)%name), &
+          '", "subbasin": ', cfg%gauges(g)%subbasin, ', "area_km2": ', trim(adjustl(num)), &
+          ', "upstream_subbasins": ['
+        first = .true.
+        do j = 1, nsubs
+          if (.not. gauges%upstream(j, g)) cycle
+          if (.not. first) write (unit, '(a)', advance='no') ', '
+          write (unit, '(i0)', advance='no') j
+          first = .false.
+        end do
+        write (unit, '(a)') ']}'//trim(merge(', ', '  ', g < cfg%ngauges))
+      end do
+      write (unit, '(a)') '  ],'
+    end subroutine write_network_json
 
     character(len=24) function timestamp(i)
       integer, intent(in) :: i
@@ -376,7 +459,7 @@ contains
   !-----------------------------------------------------------------------------------
   !> Read the grids, convert parameters to model units, select the active cells and
   !> build the unit hydrographs.
-  subroutine load_cells(cfg, hdr, cells, mask, nsubs, cell_sub, kg_sub, n_iuh_cells, cell_uh, river_uh)
+  subroutine load_cells(cfg, hdr, cells, mask, nsubs, cell_sub, kg_sub, n_iuh_cells, cell_uh, river_uh, gauges)
     type(config_t), intent(in) :: cfg
     type(grid_header_t), intent(out) :: hdr
     type(cells_t), intent(out) :: cells
@@ -385,15 +468,16 @@ contains
     integer, allocatable, intent(out) :: cell_sub(:)
     real(dp), allocatable, intent(out) :: kg_sub(:)
     type(uh_set_t), intent(out) :: cell_uh, river_uh
+    type(gauges_t), intent(out) :: gauges
 
     real(dp), allocatable :: ws(:, :), runoff(:, :), fc(:, :), por(:, :), cond(:, :), pidx(:, :), dep(:, :), &
       imax(:, :), imin(:, :), res(:, :), root(:, :), slope(:, :), wilt(:, :), tp(:, :), te(:, :), tt(:, :), &
-      link(:, :), t0(:, :), dl(:, :), t0h(:, :), dlh(:, :), moist(:, :)
+      link(:, :), t0(:, :), dl(:, :), t0h(:, :), dlh(:, :), moist(:, :), imperv(:, :)
     type(grid_header_t) :: h
     logical, allocatable :: iuh_active(:, :), converted(:, :)
     integer, allocatable :: iuh_index(:, :)
     real(dp), allocatable :: slope_sub(:), k_imp_cell(:, :)
-    real(dp) :: k_imp, slope_tot
+    real(dp) :: slope_tot
     integer :: i, j, c, nlink
     character(len=MAX_PATH) :: d
     character(len=256) :: msg
@@ -429,6 +513,13 @@ contains
     end if
     if (cfg%params%k_ss < 0.0_dp) &
       call read_grid(find_grid(d, [character(16) :: 'moisture', 'Moisture'], .true.), h, moist, hdr)
+    ! Optional impervious fraction (0-1) per cell; corrected mode only.
+    if (.not. cfg%legacy_compat .and. &
+        len_trim(find_grid(d, [character(16) :: 'imperviousness', 'Imperviousness'], .false.)) > 0) then
+      call read_grid(find_grid(d, [character(16) :: 'imperviousness', 'Imperviousness'], .true.), h, imperv, hdr)
+      where (imperv < 0.0_dp .or. imperv == h%nodata) imperv = -1.0_dp
+      if (any(imperv > 1.0_dp)) call fail('imperviousness.asc must hold fractions 0-1 (not percent)')
+    end if
 
     nsubs = nint(maxval(ws))
     if (nsubs < 1) call fail('watershed.asc has no subbasin ids > 0')
@@ -439,17 +530,13 @@ contains
     ! slope m/m. Only cells inside a subbasin with a root zone and a runoff coefficient
     ! are converted and counted in their subbasin.
     allocate (converted(hdr%nrows, hdr%ncols), source=.false.)
-    allocate (k_imp_cell(hdr%nrows, hdr%ncols), source=0.0_dp)
+    if (.not. allocated(imperv)) allocate (imperv(hdr%nrows, hdr%ncols), source=-1.0_dp)
+    allocate (k_imp_cell(hdr%nrows, hdr%ncols))
+    call impervious_grid(runoff, dep, cond, imax, imperv, cfg%legacy_compat, k_imp_cell)
     allocate (slope_sub(nsubs), cell_sub(nsubs), kg_sub(nsubs))
-    slope_sub = 0.0_dp; cell_sub = 0; slope_tot = 0.0_dp; k_imp = 0.0_dp
+    slope_sub = 0.0_dp; cell_sub = 0; slope_tot = 0.0_dp
     do i = 1, hdr%nrows
       do j = 1, hdr%ncols
-        if (runoff(i, j) > 0.0_dp .and. dep(i, j) < real(0.1_sp, dp)) then
-          ! Legacy: k_imp is the running maximum of the runoff coefficient over the cells
-          ! read so far (see docs/legacy-review.md).
-          k_imp = max(k_imp, runoff(i, j))
-          k_imp_cell(i, j) = impervious_fraction(k_imp, cond(i, j))
-        end if
         if (ws(i, j) > 0.0_dp .and. root(i, j) > 0.0_dp .and. runoff(i, j) > 0.0_dp) then
           converted(i, j) = .true.
           fc(i, j) = fc(i, j)*root(i, j)*1000.0_dp
@@ -538,6 +625,35 @@ contains
       slope_sub(i) = slope_sub(i)/cell_sub(i)
       kg_sub(i) = cfg%params%kg*slope_sub(i)/slope_tot   ! steeper subbasins drain faster
     end do
+
+    if (cfg%ngauges > 0) call build_gauges()
+
+  contains
+
+    !> Unit hydrographs from every upstream subbasin to each gauge. Travel times to a
+    !> gauge are those to the catchment outlet minus those of the gauge cell: the mean
+    !> (t0) and the variance (delta**2) both accumulate along the flow path.
+    subroutine build_gauges()
+      real(dp), allocatable :: t0g(:, :), dlg(:, :)
+      integer :: g, s, r0, c0, k
+      allocate (gauges%uh(cfg%ngauges), gauges%upstream(nsubs, cfg%ngauges), gauges%area_km2(cfg%ngauges))
+      call build_network(nint(link), t0h, nsubs, gauges%net)
+      do g = 1, cfg%ngauges
+        s = cfg%gauges(g)%subbasin
+        if (s > nsubs) then
+          write (msg, '(3a,i0,a,i0,a)') 'gauge "', trim(cfg%gauges(g)%name), '" is on subbasin ', s, &
+            ' but there are only ', nsubs, ' subbasins'
+          call fail(msg)
+        end if
+        r0 = gauges%net%outlet_row(s); c0 = gauges%net%outlet_col(s)
+        gauges%upstream(:, g) = [(gauges%net%drains_to(k, s), k=1, nsubs)]
+        t0g = max(0.0_dp, t0h - t0h(r0, c0))
+        dlg = sqrt(max(0.0_dp, dlh**2 - dlh(r0, c0)**2))
+        call build_river_uh(nint(link), t0g, dlg, nsubs, cfg%dt, .false., gauges%uh(g), gauges%upstream(:, g))
+        gauges%area_km2(g) = sum(cell_sub, mask=gauges%upstream(:, g))*hdr%cellsize**2/1.0e6_dp
+      end do
+    end subroutine build_gauges
+
   end subroutine load_cells
 
   !> Read precipitation, PET, temperature and observed discharge.
@@ -571,6 +687,14 @@ contains
       f%qobs(1:) = s%values(1, :)
       f%has_obs = .true.
     end if
+    allocate (f%qobs_g(0:nr, cfg%ngauges), source=-999.0_dp)
+    allocate (f%has_obs_g(cfg%ngauges), source=.false.)
+    do i = 1, cfg%ngauges
+      if (len_trim(cfg%gauges(i)%obs_file) == 0) cycle
+      call read_station_series(cfg%gauges(i)%obs_file, 1, s, nr)
+      f%qobs_g(1:, i) = s%values(1, :)
+      f%has_obs_g(i) = .true.
+    end do
     do i = 0, nr
       f%stamp(i) = f%year(i)*1000000.0_dp + f%month(i)*10000.0_dp + f%day(i)*100.0_dp + f%hour(i)
       if (i == 0) cycle

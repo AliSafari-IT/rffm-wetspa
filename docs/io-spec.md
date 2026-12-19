@@ -19,22 +19,26 @@ executable. Relative paths in a JSON file are relative to that file.
   "obs_discharge_file": "Q.txt",
   "output_dir": "output",
   "dt_hours": 24,
-  "routing": "outlet",
+  "routing": "river",
   "legacy_compat": false,
   "parameters": {"ki": 1.55, "kg": 0.0131, "k_ss": 1.02, "k_ep": 1.18, "g0": 8.7,
                  "g_max": 390.3, "t0": 0.0, "k_snow": -1, "k_rain": 0, "k_run": 2.31,
                  "p_max": 500, "gws_exp": 1.0},
-  "maps": [{"variable": "runoff", "start": "2001-01-01T00:00", "end": "2001-12-31T00:00"}]
+  "maps": [{"variable": "runoff", "start": "2001-01-01T00:00", "end": "2001-12-31T00:00"}],
+  "gauges": [{"name": "tahlequah", "subbasin": 7, "obs_file": "Q_talo2.txt"},
+             {"name": "watts", "subbasin": 4}]
 }
 ```
 
 | Key | Meaning |
 |---|---|
 | `dt_hours` | Model time step, whole hours ≥ 1; must match the station tables |
-| `routing` | `outlet`: cell IUH straight to the outlet. `river`: cell IUH to the subbasin river, then river IUH |
+| `routing` | `river` (default): cell IUH to the subbasin river, then river IUH; needed for gauges. `outlet`: cell IUH straight to the outlet (the original default; legacy projects keep their own choice when imported) |
+| `runoff_scheme` | `original` (default): C·(θ/θs)^α. `antecedent`: once the antecedent effective rainfall CPe exceeds `m7`, pervious cells use 1 − exp(−PI/`m8`), PI in mm/h (science-roadmap.md, package 6). Not allowed with `legacy_compat` |
 | `legacy_compat` | Reproduce the legacy model exactly (see legacy-review.md) |
 | `write_uh` | Also write `uh_cell.txt` and `uh_river.txt` |
 | `quiet` | No progress messages on stdout |
+| `gauges[]` | Discharge gauges, each at the outlet of a subbasin: `name` (letters, digits, `_`), `subbasin` (link id) and an optional `obs_file` (observed m³/s, station-table format, one column). Needs `routing: river`. See [Gauges](#gauges) |
 | `maps[]` | `variable`: `runoff`, `interflow`, `recharge`, `evapotranspiration` (sums, mm) or `moisture` (mean relative saturation, -) over `start`..`end` |
 
 ### Global parameters
@@ -53,6 +57,9 @@ executable. Relative paths in a JSON file are relative to that file.
 | `k_run` | - | Runoff exponent at low rainfall intensity | 1 – 5 |
 | `p_max` | mm/step | Intensity at which the exponent reaches 1 | 10 – 500 |
 | `gws_exp` | - | Groundwater outflow exponent (1 = linear reservoir) | 1 – 2 |
+| `m7` | mm | CPe threshold, `antecedent` scheme only (required there) | 1 – 5 |
+| `m8` | mm/h | Rainfall-intensity scaling, `antecedent` scheme only (required there) | 0.02 – 500 |
+| `cpe_reset_hours` | h | CPe is emptied after this many hours without rain | 24 (default) |
 
 ## Grids
 
@@ -76,6 +83,26 @@ the catchment carry `NODATA_value` (or any negative value). Row 1 is the norther
 | `t0_h.asc`, `delta_h.asc` | h | Mean and std. dev. of travel time to the outlet | DEM, flow velocity |
 | `t0_s.asc`, `delta_s.asc` | h | Same, to the subbasin river (routing `river`) | DEM, flow velocity |
 | `moisture.asc` | - | Initial relative saturation (only when `k_ss < 0`) | Previous run / estimate |
+| `imperviousness.asc` | - | Optional, corrected mode only: impervious fraction 0–1 per cell (not percent); nodata or < 0 falls back to the land-use table. Any cell with a value > 0 uses the impervious runoff formula | Imperviousness map, e.g. Copernicus HRL |
+
+## Gauges
+
+A gauge sits at the outlet of a subbasin and measures everything draining through it.
+Delineate the subbasins at the gauge locations (the data pipeline uses the gauges as
+pour points), so that each gauge is at the downstream end of its stream link.
+
+The river network is derived from `link.asc` and `t0_h.asc`; no flow-direction grid is
+needed. A link's outlet is its river cell with the smallest `t0_h`. The link drains into
+the link of the neighbouring river cell (8 neighbours) with the smallest `t0_h` below
+that of the outlet. This needs `t0_h` to decrease downstream along the rivers, as it
+does when computed from flow paths. A cycle is reported as an error.
+
+Each subbasin upstream of a gauge is routed to it with a river unit hydrograph built
+from the travel times of its river cells to the gauge. These are the travel times to the
+catchment outlet minus those of the gauge cell: the mean `t0_h` and the variance
+`delta_h²` both accumulate along the flow path. A gauge on the outlet subbasin therefore
+reproduces `discharge.csv` up to the travel time from that link's outlet to the
+catchment edge.
 
 ## Station tables
 
@@ -92,7 +119,8 @@ steps; the other tables must have at least as many rows.
 | `discharge.csv` | `time, rain_mm, qs_m3s, qi_m3s, qg_m3s, q_m3s[, q_obs_m3s][, temp_c]`: catchment rainfall and outlet discharge (surface runoff, interflow, groundwater, total) |
 | `balance.csv` | `time, rain_mm, interception_mm, soil_moisture_mm, infiltration_mm, et_mm, percolation_mm, surface_runoff_mm, interflow_mm, groundwater_flow_mm, total_runoff_mm, groundwater_storage_mm[, temp_c]`: catchment averages per step (storages are states) |
 | `maps/<variable>_<n>.asc` | Requested maps, numbered per variable in configuration order |
-| `run.json` | Model version, cells, subbasins, steps, routing, mode, NaN replacements, runtime |
+| `gauges.csv` | With gauges: `time`, then per gauge `<name>_qs_m3s, <name>_qi_m3s, <name>_qg_m3s, <name>_q_m3s[, <name>_q_obs_m3s]` |
+| `run.json` | Model version, cells, subbasins, steps, routing, runoff scheme, mode, NaN replacements, runtime; with gauges also `downstream_subbasin` (receiving subbasin per subbasin, 0 = leaves the catchment) and `gauges` (name, subbasin, upstream subbasins, area in km²) |
 | `uh_cell.txt`, `uh_river.txt` | Unit hydrographs (`write_uh`) |
 | `config.nml`, `wetspa.log` | Exact configuration used and the console log (Python runner) |
 

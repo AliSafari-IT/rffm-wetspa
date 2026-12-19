@@ -37,6 +37,29 @@ def read_timeseries(path: str | Path) -> TimeSeries:
     return ts
 
 
+_GAUGE_SUFFIXES = ("_q_obs_m3s", "_qs_m3s", "_qi_m3s", "_qg_m3s", "_q_m3s")
+
+
+def split_gauges(ts: TimeSeries) -> dict[str, TimeSeries]:
+    """Split gauges.csv into one series per gauge, with the columns of discharge.csv
+    (qs_m3s, qi_m3s, qg_m3s, q_m3s and, when observed, q_obs_m3s)."""
+    out: dict[str, TimeSeries] = {}
+    for col, values in ts.columns.items():
+        for suffix in _GAUGE_SUFFIXES:
+            if col.endswith(suffix):
+                name = col[: -len(suffix)]
+                out.setdefault(name, TimeSeries(times=ts.times)).columns[suffix[1:]] = values
+                break
+        else:
+            raise ValueError(f"unexpected gauges.csv column {col!r}")
+    return out
+
+
+def read_gauges(path: str | Path) -> dict[str, TimeSeries]:
+    """Read gauges.csv as {gauge name: series}."""
+    return split_gauges(read_timeseries(path))
+
+
 @dataclass
 class Grid:
     """An ESRI ASCII grid; `values[row][col]`, row 0 is the northern edge."""

@@ -125,3 +125,6 @@ coverage.xml
 # model run outputs
 output/
 rffm-output/
+
+# Reference papers and thesis are kept locally and cited by DOI in docs/
+docs/*.pdf

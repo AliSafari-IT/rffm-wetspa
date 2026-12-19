@@ -19,6 +19,43 @@ The new core reproduces the original fully distributed model exactly when
 `legacy_compat` is on. By default it also fixes defects found in the original code
 (see [docs/legacy-review.md](docs/legacy-review.md)).
 
+## Project roadmap
+
+The RFFM Platform is built **model first**. Each stage builds on the one before it, and
+the user interface comes last: it presents results of a model that has been set up,
+calibrated and evaluated, rather than being the starting point. The finished frontend will
+be deployed to **[rffm.cloud](https://rffm.cloud)** on our VPS.
+
+Progress is tracked on the
+[RFFM Platform Roadmap](https://github.com/users/AliSafari-IT/projects/13) board, where every
+issue of the five repositories has a **Stage** (1–8 below) next to its Priority and
+Status. The time-based milestones (Phase 1–4) say *when*; the stages say *in which
+order*.
+
+| Stage | Goal | Key issues |
+|---|---|---|
+| **1. Model selection** | The platform's model selector offers WetSpa as its first model; fix the version and options it offers | ✓ [#16](https://github.com/AliSafari-IT/rffm-wetspa/issues/16) why WetSpa · [#17](https://github.com/AliSafari-IT/rffm-wetspa/issues/17) WetSpa options · [engine#7](https://github.com/AliSafari-IT/rffm-simulation-engine/issues/7) model registry · [#2](https://github.com/AliSafari-IT/rffm-wetspa/issues/2), [#3](https://github.com/AliSafari-IT/rffm-wetspa/issues/3) · hydraulic solvers [engine#1](https://github.com/AliSafari-IT/rffm-simulation-engine/issues/1) |
+| **2. Data preparation** | Climate data and terrain raster maps, quality-controlled and aligned | [pipeline#8](https://github.com/AliSafari-IT/rffm-data-pipeline/issues/8) dataset inventory · [pipeline#9](https://github.com/AliSafari-IT/rffm-data-pipeline/issues/9) QA/QC and alignment · [pipeline#6](https://github.com/AliSafari-IT/rffm-data-pipeline/issues/6) terrain rasters and WetSpa grids · [pipeline#7](https://github.com/AliSafari-IT/rffm-data-pipeline/issues/7) DMIP2 data · [#7](https://github.com/AliSafari-IT/rffm-wetspa/issues/7) gridded rainfall |
+| **3. Model setup** | Parameterization, scripted runs, first calibration | [#18](https://github.com/AliSafari-IT/rffm-wetspa/issues/18) parameterization · [#19](https://github.com/AliSafari-IT/rffm-wetspa/issues/19) reference runs · [#4](https://github.com/AliSafari-IT/rffm-wetspa/issues/4) calibration tooling · [#20](https://github.com/AliSafari-IT/rffm-wetspa/issues/20) calibrate project1 · [#10](https://github.com/AliSafari-IT/rffm-wetspa/issues/10) DMIP2 testbed · [#6](https://github.com/AliSafari-IT/rffm-wetspa/issues/6) gauges · [#8](https://github.com/AliSafari-IT/rffm-wetspa/issues/8), [#9](https://github.com/AliSafari-IT/rffm-wetspa/issues/9) optional schemes |
+| **4. Model execution** | Scenario runs, job orchestration, performance | [engine#2](https://github.com/AliSafari-IT/rffm-simulation-engine/issues/2), [engine#3](https://github.com/AliSafari-IT/rffm-simulation-engine/issues/3), [engine#6](https://github.com/AliSafari-IT/rffm-simulation-engine/issues/6) · [api#1](https://github.com/AliSafari-IT/rffm-backend-api/issues/1), [api#3](https://github.com/AliSafari-IT/rffm-backend-api/issues/3), [api#6](https://github.com/AliSafari-IT/rffm-backend-api/issues/6) · [#5](https://github.com/AliSafari-IT/rffm-wetspa/issues/5) performance |
+| **5. Results evaluation** | Criteria, validation against observations, uncertainty | [#21](https://github.com/AliSafari-IT/rffm-wetspa/issues/21) criteria · [#11](https://github.com/AliSafari-IT/rffm-wetspa/issues/11) nested validation · [#12](https://github.com/AliSafari-IT/rffm-wetspa/issues/12) events · [#13](https://github.com/AliSafari-IT/rffm-wetspa/issues/13) uncertainty · [#14](https://github.com/AliSafari-IT/rffm-wetspa/issues/14) benchmark |
+| **6. Visualization** | Dashboard with map, chart and scenario views | [ui#2](https://github.com/AliSafari-IT/rffm-frontend-ui/issues/2) wireframes · [ui#3](https://github.com/AliSafari-IT/rffm-frontend-ui/issues/3) maps · [ui#6](https://github.com/AliSafari-IT/rffm-frontend-ui/issues/6) charts · [ui#7](https://github.com/AliSafari-IT/rffm-frontend-ui/issues/7) scenario comparison · [api#4](https://github.com/AliSafari-IT/rffm-backend-api/issues/4) result services · [#15](https://github.com/AliSafari-IT/rffm-wetspa/issues/15) NetCDF/COG |
+| **7. Reporting** | Findings, project report, journal manuscript | [#22](https://github.com/AliSafari-IT/rffm-wetspa/issues/22) · [#23](https://github.com/AliSafari-IT/rffm-wetspa/issues/23) · [#24](https://github.com/AliSafari-IT/rffm-wetspa/issues/24) |
+| **8. Sharing** | Website with results explorer at rffm.cloud, posts, presentations | [ui#8](https://github.com/AliSafari-IT/rffm-frontend-ui/issues/8) rffm.cloud · [#25](https://github.com/AliSafari-IT/rffm-wetspa/issues/25) · [#26](https://github.com/AliSafari-IT/rffm-wetspa/issues/26) |
+
+**Working rules**
+
+* Take issues in stage order. A later-stage issue starts early only when an earlier stage
+  needs it; for example, the gauge outputs (#6) were needed to set up and evaluate the
+  DMIP2 basins.
+* Each stage ends with a short review of its findings. Priorities of the next stages are
+  adjusted on the board before work on them starts.
+* Model changes (stages 3 and 5) must keep the legacy regression green and are judged on
+  the test basins with the stage-5 criteria before they become defaults.
+
+The scientific background of stages 3–5 is in
+[docs/science-roadmap.md](docs/science-roadmap.md).
+
 ## Quick start
 
 Build the model, then run it on a small synthetic catchment:
@@ -70,6 +107,8 @@ docker build -t rffm-wetspa . && docker run --rm -v "$PWD/demo:/data" rffm-wetsp
 * [docs/architecture.md](docs/architecture.md): processes, code layout, data flow, how to extend the model.
 * [docs/io-spec.md](docs/io-spec.md): configuration, input grids and tables, outputs (the contract with the platform).
 * [docs/legacy-review.md](docs/legacy-review.md): review of the original code and the defects found.
+* [docs/benchmarks.md](docs/benchmarks.md): run time and fit on a full-size test basin.
+* [docs/science-roadmap.md](docs/science-roadmap.md): plan for calibration, high-flow and baseflow improvements and DMIP2 validation, from the WetSpa DMIP2 studies.
 * [python/README.md](python/README.md): the Python API.
 
 ## Development

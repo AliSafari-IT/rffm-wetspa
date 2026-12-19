@@ -15,7 +15,7 @@ module wetspa_processes
   private
 
   public :: global_params_t, cell_params_t, cell_state_t, cell_fluxes_t, nan_memory_t
-  public :: cell_step, interception_capacity, impervious_fraction
+  public :: cell_step, interception_capacity, impervious_fraction, impervious_grid
 
   !> Numerical constants of the legacy model. They were single-precision literals
   !> in the original code; the promoted values are kept on purpose.
@@ -40,6 +40,13 @@ module wetspa_processes
     real(dp) :: k_run = 1.0_dp     !< runoff-coefficient exponent at low rainfall intensity (-)
     real(dp) :: p_max = 100.0_dp   !< rainfall intensity at which the exponent reaches 1 (mm/time step)
     real(dp) :: gws_exp = 1.0_dp   !< groundwater outflow exponent (1 = linear reservoir)
+    !> High-flow runoff scheme (Safari, 2012, Eq. 4.14; Safari & De Smedt, 2014, Eq. 3):
+    !> once the antecedent effective rainfall CPe exceeds m7, the runoff coefficient of a
+    !> pervious cell is 1 - exp(-PI/m8), PI being the rainfall intensity (mm/h).
+    logical :: antecedent_runoff = .false.
+    real(dp) :: m7 = -1.0_dp              !< CPe threshold (mm)
+    real(dp) :: m8 = -1.0_dp              !< rainfall-intensity scaling (mm/h)
+    real(dp) :: cpe_reset_hours = 24.0_dp !< CPe is emptied after this many hours without rain
   end type global_params_t
 
   !> Static parameters of one grid cell (already converted to model units).
@@ -64,6 +71,8 @@ module wetspa_processes
     real(dp) :: interception = 0.0_dp
     real(dp) :: depression = 0.0_dp
     real(dp) :: soil_moisture = 0.0_dp
+    real(dp) :: cpe = 0.0_dp        !< antecedent effective rainfall (mm), antecedent runoff scheme
+    real(dp) :: dry_hours = 0.0_dp  !< hours since it last rained, antecedent runoff scheme
   end type cell_state_t
 
   !> Fluxes of one grid cell over one time step (mm).
@@ -106,7 +115,7 @@ contains
   !> Impervious fraction of a cell, from the legacy look-up of the soil-dependent
   !> runoff coefficient `cg` by saturated conductivity `kc` (mm/h).
   pure function impervious_fraction(k_imp, kc) result(fraction)
-    real(dp), intent(in) :: k_imp  !< running maximum of the runoff coefficient (legacy behaviour)
+    real(dp), intent(in) :: k_imp  !< runoff coefficient of the cell (legacy: running maximum over cells)
     real(dp), intent(in) :: kc
     real(dp) :: fraction, cg
     if (kc > 100.0_dp) then
@@ -138,6 +147,38 @@ contains
     fraction = max(0.0_dp, fraction)
   end function impervious_fraction
 
+  !> Impervious fraction k_imp of every cell, before unit conversions.
+  !>
+  !> Legacy (`legacy = .true.`): for cells with a runoff coefficient and depression
+  !> storage < 0.1, from the running maximum of the runoff coefficient over the cells
+  !> read so far in row-major order, so the result depends on cell order (defect 20).
+  !> Corrected (#2): per cell. The imperviousness grid where it holds a value (>= 0),
+  !> else, for urban cells, from the cell's own runoff coefficient (land-use table).
+  pure subroutine impervious_grid(runoff, depression, conductivity, interc_max, imperv, legacy, k_imp)
+    real(dp), intent(in) :: runoff(:, :), depression(:, :), conductivity(:, :), interc_max(:, :)
+    real(dp), intent(in) :: imperv(:, :)   !< fraction 0-1; < 0 where not given
+    logical, intent(in) :: legacy
+    real(dp), intent(out) :: k_imp(:, :)
+    real(dp) :: running
+    integer :: i, j
+    k_imp = 0.0_dp; running = 0.0_dp
+    do i = 1, size(runoff, 1)
+      do j = 1, size(runoff, 2)
+        if (legacy) then
+          if (runoff(i, j) > 0.0_dp .and. depression(i, j) < real(0.1_sp, dp)) then
+            running = max(running, runoff(i, j))
+            k_imp(i, j) = impervious_fraction(running, conductivity(i, j))
+          end if
+        else if (imperv(i, j) >= 0.0_dp) then
+          k_imp(i, j) = imperv(i, j)
+        else if (runoff(i, j) > 0.0_dp .and. depression(i, j) < real(0.1_sp, dp) &
+                 .and. interc_max(i, j) < URBAN_INTERC_MAX) then
+          k_imp(i, j) = impervious_fraction(runoff(i, j), conductivity(i, j))
+        end if
+      end do
+    end do
+  end subroutine impervious_grid
+
   !> Advance one cell by one time step.
   !>
   !> Order: snow accumulation/melt, interception, rainfall excess and infiltration,
@@ -156,8 +197,20 @@ contains
     type(nan_memory_t), intent(inout) :: memo
 
     real(dp) :: pet, cap_i, cp_exp, v_run, crain, s_dep1, temp1, temp2, base, infil_dep
+    real(dp) :: cpe_prev
 
     pet = pet_station*gp%k_ep
+
+    ! ---- antecedent effective rainfall: emptied after a dry period ---------------
+    cpe_prev = st%cpe
+    if (gp%antecedent_runoff) then
+      if (rain > 0.0_dp) then
+        st%dry_hours = 0.0_dp
+      else
+        st%dry_hours = st%dry_hours + dt_hours
+        if (st%dry_hours >= gp%cpe_reset_hours) st%cpe = 0.0_dp
+      end if
+    end if
 
     ! ---- snow ---------------------------------------------------------------
     if (gp%k_snow >= 0.0_dp) then
@@ -222,12 +275,19 @@ contains
         ! negative number to a real power (NaN), and MAX(0, NaN) gave 0. Written out here
         ! so that no NaN is produced.
         v_run = 0.0_dp
-      else if (cp%interc_max < URBAN_INTERC_MAX) then
+      else if (cp%interc_max < URBAN_INTERC_MAX .or. (.not. legacy .and. cp%k_imp > 0.0_dp)) then
+        ! Corrected mode: any cell with an impervious fraction (e.g. from an
+        ! imperviousness grid), not only urban cells.
         v_run = cp%k_imp + (cp%runoff_co - cp%k_imp)*(st%soil_moisture/cp%porosity)**cp_exp
         v_run = max(0.0_dp, v_run)
       else
         v_run = cp%runoff_co*(st%soil_moisture/cp%porosity)**cp_exp
         v_run = max(0.0_dp, v_run)
+      end if
+      ! High-flow scheme for pervious cells, once the previous step's CPe exceeds m7.
+      if (gp%antecedent_runoff .and. cpe_prev > gp%m7 .and. cp%porosity > 0.0_dp &
+          .and. st%soil_moisture >= 0.0_dp .and. cp%runoff_co <= FULL_RUNOFF_COEFF) then
+        v_run = 1.0_dp - exp(-(rain/dt_hours)/gp%m8)
       end if
       fx%surface_runoff = fx%net_rain*v_run
       fx%infiltration = fx%net_rain*(1.0_dp - v_run)
@@ -235,6 +295,8 @@ contains
         fx%surface_runoff = fx%net_rain   ! saturation overland flow
         fx%infiltration = 0.0_dp
       end if
+      ! CPe: rainfall on the surface minus interception, evaporation and infiltration.
+      if (gp%antecedent_runoff) st%cpe = st%cpe + fx%surface_runoff
     end if
 
     ! ---- depression storage and overland flow -----------------------------------
