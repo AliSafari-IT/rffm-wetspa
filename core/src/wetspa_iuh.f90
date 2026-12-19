@@ -192,12 +192,14 @@ contains
   end subroutine build_cell_uh
 
   !> River unit hydrographs, one per stream link 1..nlinks (link id = subbasin id).
-  subroutine build_river_uh(link, t0, delta, nlinks, dt, legacy, uh)
+  subroutine build_river_uh(link, t0, delta, nlinks, dt, legacy, uh, selected)
     integer, intent(in) :: link(:, :)          !< stream link id, <= 0 outside the river network
     real(dp), intent(in) :: t0(:, :), delta(:, :)
     integer, intent(in) :: nlinks, dt
     logical, intent(in) :: legacy
     type(uh_set_t), intent(out) :: uh
+    !> Build only these links (the others get an empty hydrograph); default: all
+    logical, intent(in), optional :: selected(:)
 
     real(dp), allocatable :: buf(:), river(:, :), agg(:)
     integer, allocatable :: ncell(:)
@@ -214,7 +216,12 @@ contains
     top = 1
     do j = 1, ncols
       do i = 1, nrows
-        if (link(i, j) > 0) top = max(top, min(int(t0(i, j) + 5*delta(i, j) + 0.5_dp), rowcols))
+        if (link(i, j) > 0) then
+          if (present(selected)) then
+            if (.not. selected(link(i, j))) cycle
+          end if
+          top = max(top, min(int(t0(i, j) + 5*delta(i, j) + 0.5_dp), rowcols))
+        end if
       end do
     end do
     top = top + 2*dt + 2
@@ -229,6 +236,9 @@ contains
         if (ns > nlinks) then
           write (msg, '(a,i0,a,i0,a)') 'link.asc has link id ', ns, ' but only ', nlinks, ' subbasins'
           call fail(msg)
+        end if
+        if (present(selected)) then
+          if (.not. selected(ns)) cycle
         end if
         if (.not. legacy) then
           min_t0 = -1; max_t0 = -1
@@ -274,6 +284,13 @@ contains
 
     pos = 0
     do i = 1, nlinks
+      if (present(selected)) then
+        if (.not. selected(i)) then
+          agg(0) = 0.0_dp
+          call append_uh(uh, i, 0, 0, agg, legacy, pos)
+          cycle
+        end if
+      end if
       if (ncell(i) == 0) then
         write (msg, '(a,i0,a)') 'subbasin ', i, ' has no river cells in link.asc'
         call fail(msg)

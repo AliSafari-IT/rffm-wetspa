@@ -13,6 +13,9 @@
 !>   &maps
 !>     map_var(1) = 'runoff', map_start(1) = 1999010100, map_end(1) = 2009123100
 !>   /
+!>   &gauges
+!>     gauge_name(1) = 'tahlequah', gauge_subbasin(1) = 7, gauge_obs_file(1) = 'Q_talo2.txt'
+!>   /
 module wetspa_config
   use wetspa_kinds, only: dp, i8, MAX_PATH
   use wetspa_processes, only: global_params_t
@@ -20,9 +23,10 @@ module wetspa_config
   implicit none
   private
 
-  public :: config_t, map_request_t, read_config, MAP_NAMES, MAX_MAPS
+  public :: config_t, map_request_t, gauge_t, read_config, MAP_NAMES, MAX_MAPS, MAX_GAUGES
 
   integer, parameter :: MAX_MAPS = 100
+  integer, parameter :: MAX_GAUGES = 200
   character(len=18), parameter :: MAP_NAMES(5) = [character(len=18) :: &
     'runoff', 'interflow', 'recharge', 'moisture', 'evapotranspiration']
 
@@ -33,6 +37,13 @@ module wetspa_config
     real(dp) :: t_end = 0.0_dp
     integer :: seq = 0             !< sequence number per variable (file suffix)
   end type map_request_t
+
+  !> A discharge gauge at the outlet of a subbasin (stream link).
+  type :: gauge_t
+    character(len=32) :: name = ''
+    integer :: subbasin = 0
+    character(len=MAX_PATH) :: obs_file = ''   !< observed discharge (m3/s), optional
+  end type gauge_t
 
   type :: config_t
     character(len=MAX_PATH) :: grid_dir = '.'
@@ -56,6 +67,8 @@ module wetspa_config
     type(global_params_t) :: params
     integer :: nmaps = 0
     type(map_request_t) :: maps(MAX_MAPS)
+    integer :: ngauges = 0
+    type(gauge_t) :: gauges(MAX_GAUGES)
   end type config_t
 
 contains
@@ -73,6 +86,9 @@ contains
     real(dp) :: m7, m8, cpe_reset_hours
     character(len=24) :: map_var(MAX_MAPS)
     integer(i8) :: map_start(MAX_MAPS), map_end(MAX_MAPS)
+    character(len=32) :: gauge_name(MAX_GAUGES)
+    integer :: gauge_subbasin(MAX_GAUGES)
+    character(len=MAX_PATH), allocatable :: gauge_obs_file(:)   ! large: kept off the stack
     integer :: unit, ios, i, k, nseq(5)
     character(len=256) :: msg
 
@@ -81,6 +97,7 @@ contains
     namelist /parameters/ ki, kg, k_ss, k_ep, g0, g_max, t0, k_snow, k_rain, k_run, p_max, gws_exp, &
       m7, m8, cpe_reset_hours
     namelist /maps/ map_var, map_start, map_end
+    namelist /gauges/ gauge_name, gauge_subbasin, gauge_obs_file
 
     if (.not. file_exists(path)) call fail('configuration file not found: '//trim(path))
     open (newunit=unit, file=trim(path), status='old', action='read')
@@ -104,6 +121,12 @@ contains
     rewind (unit)
     read (unit, nml=maps, iostat=ios, iomsg=msg)
     if (ios > 0) call fail('in &maps of '//trim(path)//': '//trim(msg))
+
+    allocate (gauge_obs_file(MAX_GAUGES))
+    gauge_name = ''; gauge_subbasin = 0; gauge_obs_file = ''
+    rewind (unit)
+    read (unit, nml=gauges, iostat=ios, iomsg=msg)
+    if (ios > 0) call fail('in &gauges of '//trim(path)//': '//trim(msg))
     close (unit)
 
     cfg%title = title; cfg%grid_dir = grid_dir; cfg%precip_file = precip_file
@@ -145,6 +168,21 @@ contains
       nseq(k) = nseq(k) + 1
       cfg%maps(cfg%nmaps) = map_request_t(k, real(map_start(i), dp), real(map_end(i), dp), nseq(k))
     end do
+    do i = 1, MAX_GAUGES
+      if (len_trim(gauge_name(i)) == 0 .and. gauge_subbasin(i) == 0) cycle
+      if (len_trim(gauge_name(i)) == 0) call fail('&gauges: every gauge needs a gauge_name')
+      if (verify(trim(gauge_name(i)), &
+          'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_') /= 0) &
+        call fail('&gauges: gauge_name "'//trim(gauge_name(i))//'" may contain only letters, digits and _')
+      if (gauge_subbasin(i) < 1) call fail('&gauges: gauge "'//trim(gauge_name(i))//'" needs gauge_subbasin >= 1')
+      do k = 1, cfg%ngauges
+        if (cfg%gauges(k)%name == gauge_name(i)) call fail('&gauges: duplicate gauge_name "'//trim(gauge_name(i))//'"')
+      end do
+      cfg%ngauges = cfg%ngauges + 1
+      cfg%gauges(cfg%ngauges) = gauge_t(gauge_name(i), gauge_subbasin(i), gauge_obs_file(i))
+    end do
+    if (cfg%ngauges > 0 .and. routing /= 'river') &
+      call fail("&gauges: gauges need routing = 'river' (runoff is then kept per subbasin)")
   end subroutine read_config
 
 end module wetspa_config

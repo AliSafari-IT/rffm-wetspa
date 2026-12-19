@@ -4,6 +4,7 @@ program test_wetspa
   use wetspa_processes
   use wetspa_iuh
   use wetspa_calendar
+  use wetspa_network
   implicit none
   integer :: failures = 0, checks = 0
 
@@ -21,6 +22,8 @@ program test_wetspa
   call test_cell_uh_normalised()
   call test_river_uh_normalised()
   call test_calendar()
+  call test_river_network()
+  call test_gauge_uh_selection()
 
   write (*, '(i0,a,i0,a)') checks - failures, ' of ', checks, ' checks passed'
   if (failures > 0) error stop 1
@@ -169,6 +172,56 @@ contains
     end do
     call check(err_max < 1.0e-9_dp, 'water balance closes with the antecedent scheme')
   end subroutine test_antecedent_water_balance
+
+  !> Two tributaries (links 1 and 2) join a main river (link 3) that leaves at the
+  !> bottom. Layout (rows top to bottom), with t0 decreasing towards (5,3):
+  !>   1 . 2
+  !>   1 . 2
+  !>   3 3 3
+  !>   . 3 .
+  !>   . 3 .
+  subroutine make_tree(link, t0)
+    integer, intent(out) :: link(5, 3)
+    real(dp), intent(out) :: t0(5, 3)
+    integer :: i, j
+    link = 0
+    link(1:2, 1) = 1; link(1:2, 3) = 2; link(3, :) = 3; link(4:5, 2) = 3
+    do j = 1, 3
+      do i = 1, 5
+        t0(i, j) = 10.0_dp*(5 - i) + 4.0_dp*abs(j - 2) + 1.0_dp
+      end do
+    end do
+  end subroutine make_tree
+
+  subroutine test_river_network()
+    integer :: link(5, 3)
+    real(dp) :: t0(5, 3)
+    type(river_network_t) :: net
+    call make_tree(link, t0)
+    call build_network(link, t0, 3, net)
+    call check(all(net%downstream == [3, 3, 0]), 'network: tributaries drain into the main river')
+    call check(net%outlet_row(3) == 5 .and. net%outlet_col(3) == 2, 'network: outlet cell of the main river')
+    call check(net%drains_to(1, 3) .and. net%drains_to(2, 3) .and. net%drains_to(3, 3), 'network: all drain to 3')
+    call check(.not. net%drains_to(1, 2) .and. .not. net%drains_to(3, 1), 'network: no false connections')
+  end subroutine test_river_network
+
+  subroutine test_gauge_uh_selection()
+    integer :: link(5, 3)
+    real(dp) :: t0(5, 3), dl(5, 3)
+    type(uh_set_t) :: uh
+    integer :: k
+    real(dp) :: s
+    call make_tree(link, t0)
+    dl = 0.3_dp*t0
+    call build_river_uh(link, t0, dl, 3, 1, .false., uh, [.true., .false., .true.])
+    call check(uh%n == 3 .and. uh%kmin(2) == 0 .and. uh%kmax(2) == 0 .and. uh%ordinate(2, 0) == 0.0_dp, &
+               'gauge UH: unselected link is empty')
+    s = 0.0_dp
+    do k = uh%kmin(1), uh%kmax(1)
+      s = s + uh%ordinate(1, k)
+    end do
+    call check(abs(s - 1.0_dp) < 1e-9_dp, 'gauge UH: selected link sums to 1')
+  end subroutine test_gauge_uh_selection
 
   subroutine test_no_percolation_below_field_capacity()
     type(cell_state_t) :: st
