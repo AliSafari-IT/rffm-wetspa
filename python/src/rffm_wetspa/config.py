@@ -69,6 +69,16 @@ class MapRequest(BaseModel):
         return self
 
 
+class Gauge(BaseModel):
+    """A discharge gauge at the outlet of a subbasin (its stream link)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(pattern=r"^[A-Za-z0-9_]{1,32}$")
+    subbasin: int = Field(ge=1, description="Subbasin (link) id whose outlet the gauge is on")
+    obs_file: Path | None = Field(None, description="Observed discharge (m3/s), station table")
+
+
 def _stamp(t: datetime) -> int:
     return int(t.strftime("%Y%m%d%H"))
 
@@ -97,6 +107,7 @@ class WetSpaConfig(BaseModel):
     write_uh: bool = False
     parameters: Parameters = Field(default_factory=Parameters)
     maps: list[MapRequest] = Field(default_factory=list)
+    gauges: list[Gauge] = Field(default_factory=list)
 
     @field_validator("title")
     @classmethod
@@ -109,6 +120,15 @@ class WetSpaConfig(BaseModel):
     def _temperature(self) -> WetSpaConfig:
         if self.parameters.snow and self.temp_file is None:
             raise ValueError("temp_file is required when parameters.k_snow >= 0 (snow enabled)")
+        return self
+
+    @model_validator(mode="after")
+    def _gauges(self) -> WetSpaConfig:
+        names = [g.name for g in self.gauges]
+        if len(set(names)) != len(names):
+            raise ValueError("gauge names must be unique")
+        if self.gauges and self.routing != "river":
+            raise ValueError("gauges need routing 'river' (runoff is then kept per subbasin)")
         return self
 
     @model_validator(mode="after")
@@ -139,6 +159,7 @@ class WetSpaConfig(BaseModel):
                 "temp_file": fix(self.temp_file),
                 "obs_discharge_file": fix(self.obs_discharge_file),
                 "output_dir": fix(self.output_dir),
+                "gauges": [g.model_copy(update={"obs_file": fix(g.obs_file)}) for g in self.gauges],
             }
         )
 
@@ -176,10 +197,16 @@ class WetSpaConfig(BaseModel):
         for i, m in enumerate(self.maps, start=1):
             maps.append(f"  map_var({i}) = {s(m.variable)}")
             maps.append(f"  map_start({i}) = {_stamp(m.start)}, map_end({i}) = {_stamp(m.end)}")
+        gauges = []
+        for i, g in enumerate(self.gauges, start=1):
+            gauges.append(f"  gauge_name({i}) = {s(g.name)}, gauge_subbasin({i}) = {g.subbasin}")
+            if g.obs_file is not None:
+                gauges.append(f"  gauge_obs_file({i}) = {s(g.obs_file)}")
         return (
             "&run\n" + ",\n".join(run) + "\n/\n"
             "&parameters\n" + ",\n".join(params) + "\n/\n"
             "&maps\n" + ",\n".join(maps) + ("\n" if maps else "") + "/\n"
+            "&gauges\n" + ",\n".join(gauges) + ("\n" if gauges else "") + "/\n"
         )
 
     @classmethod

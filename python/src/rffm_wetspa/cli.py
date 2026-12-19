@@ -10,16 +10,24 @@ from pathlib import Path
 from rffm_wetspa import metrics
 from rffm_wetspa.config import WetSpaConfig
 from rffm_wetspa.legacy import import_project
-from rffm_wetspa.results import read_timeseries
+from rffm_wetspa.results import read_timeseries, split_gauges
 from rffm_wetspa.runner import WetSpaError, run
 from rffm_wetspa.synthetic import make_basin
 
 
-def _evaluate(discharge: Path) -> dict[str, float]:
-    ts = read_timeseries(discharge)
-    if "q_obs_m3s" not in ts.columns:
-        raise WetSpaError(f"{discharge} has no observed discharge column")
-    return metrics.summary(ts["q_m3s"], ts["q_obs_m3s"])
+def _evaluate(path: Path) -> dict:
+    """Scores for discharge.csv, or per gauge for gauges.csv."""
+    ts = read_timeseries(path)
+    if "q_obs_m3s" in ts.columns:
+        return metrics.summary(ts["q_m3s"], ts["q_obs_m3s"])
+    scores = {
+        name: metrics.summary(g["q_m3s"], g["q_obs_m3s"])
+        for name, g in split_gauges(ts).items()
+        if "q_obs_m3s" in g.columns
+    }
+    if not scores:
+        raise WetSpaError(f"{path} has no observed discharge column")
+    return scores
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -44,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--snow", action="store_true")
     p.add_argument("--seed", type=int, default=7)
 
-    p = sub.add_parser("evaluate", help="goodness of fit of discharge.csv")
+    p = sub.add_parser("evaluate", help="goodness of fit of discharge.csv or gauges.csv")
     p.add_argument("discharge", type=Path)
 
     args = ap.parse_args(argv)
@@ -57,6 +65,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"outputs in {res.output_dir} ({res.runtime_seconds:.1f} s)")
             if cfg.obs_discharge_file:
                 print(json.dumps(_evaluate(res.output_dir / "discharge.csv"), indent=2))
+            if any(g.obs_file for g in cfg.gauges):
+                print(json.dumps(_evaluate(res.output_dir / "gauges.csv"), indent=2))
         elif args.cmd == "import-legacy":
             cfg = import_project(args.project, args.output_dir)
             cfg.save(args.output)

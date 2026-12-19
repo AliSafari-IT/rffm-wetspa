@@ -1,9 +1,12 @@
 """Synthetic catchments for tests and demonstrations.
 
 `make_basin` writes a small but complete WetSpa input set: every parameter grid,
-the travel-time grids for routing, Thiessen polygons and station series. The
-catchment drains south: three subbasins side by side, each with a river running
-north-south to the southern edge. Values are random but reproducible (`seed`) and
+the travel-time grids for routing, Thiessen polygons and station series. With
+`layout="parallel"` (default) the catchment drains south through three subbasins side
+by side, each with a river running to the southern edge. With `layout="nested"` two
+tributary subbasins in the north (1 west, 2 east) drain into subbasin 3 in the south,
+whose river collects them and leaves at the middle of the southern edge, so gauges at
+the outlets of 1, 2 and 3 are nested. Values are random but reproducible (`seed`) and
 deliberately include the edge cases of the model: urban cells, cells without
 depression storage, a water body without root zone and cells near saturation.
 """
@@ -15,6 +18,7 @@ import random
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Literal
 
 from rffm_wetspa.config import Parameters, WetSpaConfig
 from rffm_wetspa.results import Grid, write_grid
@@ -45,6 +49,7 @@ def make_basin(
     seed: int = 7,
     start: datetime = datetime(2001, 10, 1),
     cellsize: float = 100.0,
+    layout: Literal["parallel", "nested"] = "parallel",
 ) -> SyntheticBasin:
     """Write a synthetic catchment under `root` and return a ready-to-run config."""
     rnd = random.Random(seed)
@@ -66,15 +71,38 @@ def make_basin(
         ).split()
     }
     centre = [s * width + width // 2 for s in range(nsubs)]
+    # nested layout: tributary rivers at columns cw and ce, collector along row rb,
+    # main river down column mid
+    rb, mid, cw, ce = nrows // 2, ncols // 2, ncols // 4, (3 * ncols) // 4
+    water_cell = (nrows - 2, centre[0] if layout == "parallel" else mid - 2)
+
+    def place(r: int, c: int) -> tuple[int, int, int, bool]:
+        """Subbasin, distance to its river, flow distance to the outlet, river cell."""
+        if layout == "parallel":
+            sub = min(c // width, nsubs - 1) + 1
+            dist_river = abs(c - centre[sub - 1])
+            # Rivers are three cells wide so that the river network is not tiny compared
+            # with the travel times (the legacy model caps cell IUHs at the number of
+            # river cells).
+            return sub, dist_river, (nrows - 1 - r) + dist_river, dist_river <= 1
+        main = nrows - 1 - rb  # length of the main river below the collector
+        if r < rb:
+            sub, col = (1, cw) if c < mid else (2, ce)
+            dist_river = abs(c - col)
+            return sub, dist_river, dist_river + (rb - r) + abs(col - mid) + main, c == col
+        on_collector = r == rb and cw <= c <= ce
+        dist_river = 0 if on_collector else abs(c - mid)
+        if on_collector:
+            return 3, 0, abs(c - mid) + main, True
+        return 3, dist_river, dist_river + (nrows - 1 - r), c == mid
+
     for r in range(nrows):
         for c in range(ncols):
             # catchment = rows 1..nrows-1, trimmed corners
             if r == 0 or (r < 3 and (c < 2 or c > ncols - 3)) or c >= nsubs * width:
                 continue
-            sub = min(c // width, nsubs - 1) + 1
+            sub, dist_river, dist_outlet, is_river = place(r, c)
             g["watershed"][r][c] = sub
-            dist_river = abs(c - centre[sub - 1])
-            dist_outlet = (nrows - 1 - r) + dist_river
             elev = 50.0 + 4.0 * (nrows - r) + 1.5 * dist_river + rnd.uniform(0, 1)
             g["elevation"][r][c] = elev
             slope_pct = 2.0 + 6.0 * dist_river / width + rnd.uniform(0, 3)
@@ -82,7 +110,7 @@ def make_basin(
 
             kind = rnd.random()
             urban = kind < 0.08
-            water = (r, c) == (nrows - 2, centre[0])
+            water = (r, c) == water_cell
             sandy = c % 7 < 3
             g["porosity"][r][c] = 0.40 if sandy else 0.46
             g["fieldcap"][r][c] = 0.17 if sandy else 0.31
@@ -110,9 +138,7 @@ def make_basin(
             g["delta_h"][r][c] = round(0.6 + 0.35 * g["t0_h"][r][c], 3)
             g["t0_s"][r][c] = round(0.4 + 1.1 * dist_river + rnd.uniform(0, 0.5), 3)
             g["delta_s"][r][c] = round(0.3 + 0.35 * g["t0_s"][r][c], 3)
-            # Rivers are three cells wide so that the river network is not tiny compared with
-            # the travel times (the legacy model caps cell IUHs at the number of river cells).
-            if dist_river <= 1:
+            if is_river:
                 g["link"][r][c] = sub
 
     for name, values in g.items():
@@ -176,7 +202,7 @@ def make_basin(
     )
     end = times[-1]
     cfg = WetSpaConfig(
-        title=f"synthetic-{nrows}x{ncols}-dt{dt_hours}",
+        title=f"synthetic-{layout}-{nrows}x{ncols}-dt{dt_hours}",
         grid_dir=gdir,
         precip_file=precip,
         pet_file=pet_file,
@@ -184,6 +210,16 @@ def make_basin(
         obs_discharge_file=q_file,
         output_dir=root / "output",
         dt_hours=dt_hours,
+        routing="river" if layout == "nested" else "outlet",
+        gauges=(
+            [
+                {"name": "west", "subbasin": 1},
+                {"name": "east", "subbasin": 2},
+                {"name": "outlet", "subbasin": 3, "obs_file": q_file},
+            ]
+            if layout == "nested"
+            else []
+        ),
         parameters=params,
         quiet=True,
         maps=[

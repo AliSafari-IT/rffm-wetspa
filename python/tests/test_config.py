@@ -66,3 +66,33 @@ def test_antecedent_runoff_scheme():
         make(runoff_scheme="antecedent")
     with pytest.raises(ValidationError, match="legacy_compat"):
         make(runoff_scheme="antecedent", legacy_compat=True, parameters=Parameters(m7=1, m8=1))
+
+
+def test_gauges():
+    from rffm_wetspa.config import Gauge
+
+    cfg = make(
+        routing="river",
+        gauges=[Gauge(name="up_1", subbasin=2), Gauge(name="down", subbasin=5, obs_file="q.txt")],
+    )
+    nml = cfg.to_namelist()
+    assert "&gauges" in nml
+    assert "gauge_name(1) = 'up_1', gauge_subbasin(1) = 2" in nml
+    assert "gauge_obs_file(2) = 'q.txt'" in nml
+    assert "gauge_obs_file(1)" not in nml
+    with pytest.raises(ValidationError, match="routing 'river'"):
+        make(gauges=[Gauge(name="a", subbasin=1)])
+    with pytest.raises(ValidationError, match="unique"):
+        make(routing="river", gauges=[Gauge(name="a", subbasin=1), Gauge(name="a", subbasin=2)])
+    with pytest.raises(ValidationError):
+        Gauge(name="bad name", subbasin=1)
+
+
+def test_gauge_obs_path_resolved(tmp_path: Path):
+    from rffm_wetspa.config import Gauge
+
+    make(routing="river", gauges=[Gauge(name="g", subbasin=1, obs_file="obs/q.txt")]).save(
+        tmp_path / "cfg.json"
+    )
+    cfg = WetSpaConfig.load(tmp_path / "cfg.json")
+    assert cfg.gauges[0].obs_file == tmp_path / "obs" / "q.txt"

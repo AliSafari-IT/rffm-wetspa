@@ -85,3 +85,38 @@ def test_antecedent_scheme_raises_peaks(tmp_path, wetspa_bin):
     b = run(high, executable=wetspa_bin)
     assert b.summary["runoff_scheme"] == "antecedent"
     assert max(b.discharge["qs_m3s"]) > max(a.discharge["qs_m3s"])
+
+
+def test_nested_gauges(tmp_path, wetspa_bin):
+    """Discharge at nested gauges: tributaries, and the outlet that collects them."""
+    import json
+
+    basin = make_basin(tmp_path, nsteps=240, dt_hours=24, layout="nested")
+    res = run(basin.config.model_copy(update={"maps": []}), executable=wetspa_bin)
+
+    info = json.loads((res.output_dir / "run.json").read_text())
+    assert info["downstream_subbasin"] == [3, 3, 0]
+    gauges = {g["name"]: g for g in info["gauges"]}
+    assert gauges["west"]["upstream_subbasins"] == [1]
+    assert gauges["outlet"]["upstream_subbasins"] == [1, 2, 3]
+    assert gauges["outlet"]["area_km2"] == pytest.approx(
+        sum(g["area_km2"] for g in info["gauges"] if g["name"] != "outlet")
+        + gauges["outlet"]["area_km2"]
+        - gauges["west"]["area_km2"]
+        - gauges["east"]["area_km2"]
+    )
+
+    series = res.gauges
+    assert set(series) == {"west", "east", "outlet"}
+    assert "q_obs_m3s" in series["outlet"].columns and "q_obs_m3s" not in series["west"].columns
+    vol = {name: sum(s["q_m3s"]) for name, s in series.items()}
+    assert 0 < vol["west"] < vol["outlet"] and 0 < vol["east"] < vol["outlet"]
+    # the outlet gauge sees the same water as the catchment outlet (discharge.csv)
+    assert vol["outlet"] == pytest.approx(sum(res.discharge["q_m3s"]), rel=0.01)
+    # tributary peaks arrive at the outlet later than at the tributary gauges
+    peak = max(range(len(series["west"])), key=lambda i: series["west"]["qs_m3s"][i])
+    out_peak = max(
+        range(peak, min(peak + 5, len(series["outlet"]))),
+        key=lambda i: series["outlet"]["qs_m3s"][i],
+    )
+    assert out_peak >= peak

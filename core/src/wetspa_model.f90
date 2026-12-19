@@ -408,14 +408,18 @@ contains
       integer, intent(in) :: unit
       integer :: g, j
       logical :: first
+      character(len=24) :: num
       if (cfg%ngauges == 0) return
       write (unit, '(a)', advance='no') '  "downstream_subbasin": ['
-      write (unit, '(i0,*(",",i0))', advance='no') gauges%net%downstream
+      do j = 1, nsubs
+        write (unit, '(a,i0)', advance='no') trim(merge(', ', '  ', j > 1)), gauges%net%downstream(j)
+      end do
       write (unit, '(a)') '],'
       write (unit, '(a)') '  "gauges": ['
       do g = 1, cfg%ngauges
-        write (unit, '(3a,i0,a,f0.4,a)', advance='no') '    {"name": "', trim(cfg%gauges(g)%name), &
-          '", "subbasin": ', cfg%gauges(g)%subbasin, ', "area_km2": ', gauges%area_km2(g), &
+        write (num, '(f16.4)') gauges%area_km2(g)   ! f16.4 keeps the leading zero JSON needs
+        write (unit, '(3a,i0,3a)', advance='no') '    {"name": "', trim(cfg%gauges(g)%name), &
+          '", "subbasin": ', cfg%gauges(g)%subbasin, ', "area_km2": ', trim(adjustl(num)), &
           ', "upstream_subbasins": ['
         first = .true.
         do j = 1, nsubs
