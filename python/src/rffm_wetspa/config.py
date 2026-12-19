@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 MapVariable = Literal["runoff", "interflow", "recharge", "moisture", "evapotranspiration"]
 Routing = Literal["outlet", "river"]
+RunoffScheme = Literal["original", "antecedent"]
 
 
 class Parameters(BaseModel):
@@ -39,6 +40,13 @@ class Parameters(BaseModel):
         100.0, gt=0, description="Rainfall intensity where the exponent is 1 (mm/step)"
     )
     gws_exp: float = Field(1.0, gt=0, description="Groundwater outflow exponent (1 = linear)")
+    m7: float | None = Field(None, ge=0, description="Antecedent runoff scheme: CPe threshold (mm)")
+    m8: float | None = Field(
+        None, gt=0, description="Antecedent runoff scheme: rainfall-intensity scaling (mm/h)"
+    )
+    cpe_reset_hours: float = Field(
+        24.0, gt=0, description="Antecedent runoff scheme: CPe is emptied after this many dry hours"
+    )
 
     @property
     def snow(self) -> bool:
@@ -83,6 +91,7 @@ class WetSpaConfig(BaseModel):
     output_dir: Path = Path("output")
     dt_hours: int = Field(24, ge=1)
     routing: Routing = "outlet"
+    runoff_scheme: RunoffScheme = "original"
     legacy_compat: bool = False
     quiet: bool = False
     write_uh: bool = False
@@ -100,6 +109,17 @@ class WetSpaConfig(BaseModel):
     def _temperature(self) -> WetSpaConfig:
         if self.parameters.snow and self.temp_file is None:
             raise ValueError("temp_file is required when parameters.k_snow >= 0 (snow enabled)")
+        return self
+
+    @model_validator(mode="after")
+    def _runoff_scheme(self) -> WetSpaConfig:
+        if self.runoff_scheme == "antecedent":
+            if self.legacy_compat:
+                raise ValueError("runoff_scheme 'antecedent' cannot be used with legacy_compat")
+            if self.parameters.m7 is None or self.parameters.m8 is None:
+                raise ValueError(
+                    "parameters m7 and m8 are required with runoff_scheme 'antecedent'"
+                )
         return self
 
     # ---------------------------------------------------------------- serialisation
@@ -142,11 +162,16 @@ class WetSpaConfig(BaseModel):
             f"  output_dir = {s(self.output_dir)}",
             f"  dt_hours = {f(self.dt_hours)}",
             f"  routing = {s(self.routing)}",
+            f"  runoff_scheme = {s(self.runoff_scheme)}",
             f"  legacy_compat = {'.true.' if self.legacy_compat else '.false.'}",
             f"  quiet = {'.true.' if self.quiet else '.false.'}",
             f"  write_uh = {'.true.' if self.write_uh else '.false.'}",
         ]
-        params = [f"  {name} = {f(getattr(p, name))}" for name in Parameters.model_fields]
+        params = [
+            f"  {name} = {f(getattr(p, name))}"
+            for name in Parameters.model_fields
+            if getattr(p, name) is not None
+        ]
         maps = []
         for i, m in enumerate(self.maps, start=1):
             maps.append(f"  map_var({i}) = {s(m.variable)}")

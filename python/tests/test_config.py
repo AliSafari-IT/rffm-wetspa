@@ -54,3 +54,15 @@ def test_load_resolves_relative_paths(tmp_path: Path):
     cfg = WetSpaConfig.load(tmp_path / "cfg.json")
     assert cfg.grid_dir == tmp_path / "grids"
     assert cfg.output_dir == tmp_path / "out"
+
+
+def test_antecedent_runoff_scheme():
+    cfg = make(runoff_scheme="antecedent", parameters=Parameters(m7=3.0, m8=4.5))
+    nml = cfg.to_namelist()
+    assert "runoff_scheme = 'antecedent'" in nml
+    assert "m7 = 3.0" in nml and "m8 = 4.5" in nml and "cpe_reset_hours = 24.0" in nml
+    assert "m7" not in make().to_namelist()  # unset parameters are left to the core
+    with pytest.raises(ValidationError, match="m7 and m8"):
+        make(runoff_scheme="antecedent")
+    with pytest.raises(ValidationError, match="legacy_compat"):
+        make(runoff_scheme="antecedent", legacy_compat=True, parameters=Parameters(m7=1, m8=1))

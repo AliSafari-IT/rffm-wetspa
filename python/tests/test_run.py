@@ -68,3 +68,20 @@ def test_bad_config_reports_error(tmp_path, wetspa_bin):
     cfg = basin.config.model_copy(update={"precip_file": tmp_path / "missing.txt"})
     with pytest.raises(WetSpaError, match="missing.txt"):
         run(cfg, executable=wetspa_bin)
+
+
+def test_antecedent_scheme_raises_peaks(tmp_path, wetspa_bin):
+    """The high-flow scheme lifts the runoff-coefficient ceiling, so peaks grow."""
+    basin = make_basin(tmp_path, nsteps=200, dt_hours=24)
+    base = basin.config.model_copy(update={"maps": []})
+    a = run(base.model_copy(update={"output_dir": tmp_path / "orig"}), executable=wetspa_bin)
+    high = base.model_copy(
+        update={
+            "output_dir": tmp_path / "ante",
+            "runoff_scheme": "antecedent",
+            "parameters": base.parameters.model_copy(update={"m7": 0.0, "m8": 0.5}),
+        }
+    )
+    b = run(high, executable=wetspa_bin)
+    assert b.summary["runoff_scheme"] == "antecedent"
+    assert max(b.discharge["qs_m3s"]) > max(a.discharge["qs_m3s"])
