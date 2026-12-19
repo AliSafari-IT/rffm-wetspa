@@ -15,7 +15,7 @@ module wetspa_processes
   private
 
   public :: global_params_t, cell_params_t, cell_state_t, cell_fluxes_t, nan_memory_t
-  public :: cell_step, interception_capacity, impervious_fraction
+  public :: cell_step, interception_capacity, impervious_fraction, impervious_grid
 
   !> Numerical constants of the legacy model. They were single-precision literals
   !> in the original code; the promoted values are kept on purpose.
@@ -115,7 +115,7 @@ contains
   !> Impervious fraction of a cell, from the legacy look-up of the soil-dependent
   !> runoff coefficient `cg` by saturated conductivity `kc` (mm/h).
   pure function impervious_fraction(k_imp, kc) result(fraction)
-    real(dp), intent(in) :: k_imp  !< running maximum of the runoff coefficient (legacy behaviour)
+    real(dp), intent(in) :: k_imp  !< runoff coefficient of the cell (legacy: running maximum over cells)
     real(dp), intent(in) :: kc
     real(dp) :: fraction, cg
     if (kc > 100.0_dp) then
@@ -146,6 +146,38 @@ contains
     fraction = int((k_imp - cg)/(1.0_dp - cg)*100.0_dp)/100.0_dp
     fraction = max(0.0_dp, fraction)
   end function impervious_fraction
+
+  !> Impervious fraction k_imp of every cell, before unit conversions.
+  !>
+  !> Legacy (`legacy = .true.`): for cells with a runoff coefficient and depression
+  !> storage < 0.1, from the running maximum of the runoff coefficient over the cells
+  !> read so far in row-major order, so the result depends on cell order (defect 20).
+  !> Corrected (#2): per cell. The imperviousness grid where it holds a value (>= 0),
+  !> else, for urban cells, from the cell's own runoff coefficient (land-use table).
+  pure subroutine impervious_grid(runoff, depression, conductivity, interc_max, imperv, legacy, k_imp)
+    real(dp), intent(in) :: runoff(:, :), depression(:, :), conductivity(:, :), interc_max(:, :)
+    real(dp), intent(in) :: imperv(:, :)   !< fraction 0-1; < 0 where not given
+    logical, intent(in) :: legacy
+    real(dp), intent(out) :: k_imp(:, :)
+    real(dp) :: running
+    integer :: i, j
+    k_imp = 0.0_dp; running = 0.0_dp
+    do i = 1, size(runoff, 1)
+      do j = 1, size(runoff, 2)
+        if (legacy) then
+          if (runoff(i, j) > 0.0_dp .and. depression(i, j) < real(0.1_sp, dp)) then
+            running = max(running, runoff(i, j))
+            k_imp(i, j) = impervious_fraction(running, conductivity(i, j))
+          end if
+        else if (imperv(i, j) >= 0.0_dp) then
+          k_imp(i, j) = imperv(i, j)
+        else if (runoff(i, j) > 0.0_dp .and. depression(i, j) < real(0.1_sp, dp) &
+                 .and. interc_max(i, j) < URBAN_INTERC_MAX) then
+          k_imp(i, j) = impervious_fraction(runoff(i, j), conductivity(i, j))
+        end if
+      end do
+    end do
+  end subroutine impervious_grid
 
   !> Advance one cell by one time step.
   !>
@@ -243,7 +275,9 @@ contains
         ! negative number to a real power (NaN), and MAX(0, NaN) gave 0. Written out here
         ! so that no NaN is produced.
         v_run = 0.0_dp
-      else if (cp%interc_max < URBAN_INTERC_MAX) then
+      else if (cp%interc_max < URBAN_INTERC_MAX .or. (.not. legacy .and. cp%k_imp > 0.0_dp)) then
+        ! Corrected mode: any cell with an impervious fraction (e.g. from an
+        ! imperviousness grid), not only urban cells.
         v_run = cp%k_imp + (cp%runoff_co - cp%k_imp)*(st%soil_moisture/cp%porosity)**cp_exp
         v_run = max(0.0_dp, v_run)
       else

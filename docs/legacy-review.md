@@ -72,7 +72,7 @@ set-ups; **low** small effect or failure modes only.
 | 6 | Cells without depression capacity (`depression = 0`) drop their rainfall excess (`v_rs = 0`). | medium | Surface runoff from those cells vanishes. |
 | 7 | Daily (Δt > 1 h) cell IUHs: the work buffers are never cleared between cells, and start/end indices carry over from the previous cell. | medium | Each cell's daily IUH is mixed with earlier cells'. |
 | 8 | River IUHs are stored in an array sized by the longest *cell* IUH. | medium | When a river IUH is longer, ordinates are read beyond the array (undefined behaviour). Occurs with small river networks or long rivers. |
-| 9 | Cell IUH length is capped at the *number of river cells*. | low | Truncates IUHs in catchments with few river cells. Kept in both modes as part of the model definition; documented. |
+| 9 | Cell IUH length is capped at the *number of river cells*. | low | Truncates IUHs in catchments with few river cells; ordinates below 0.001 were also dropped, cutting the tail of broad IUHs. **Fixed in corrected mode (#2)**: no cap, each IUH ends where 99.9 % of its volume has arrived (analytic inverse-Gaussian CDF) and is rescaled to 1. On project1 this keeps on average 0.12 % (at most 0.8 %) of each cell's volume that was cut off. |
 | 10 | Cells without a root zone (water bodies) are not converted to mm but still simulated. | medium | Their soil store mixes volume fractions with mm and can go negative. |
 | 11 | Ponded water infiltrating replaces (instead of adding to) the infiltration of net rain. | low | Water lost when both happen in one step. |
 | 12 | Full depression storage: the step's evaporation is not taken from the store. | low | Evaporation counted without leaving the store: water created. |
@@ -83,7 +83,7 @@ set-ups; **low** small effect or failure modes only.
 | 17 | NaN guards replace a NaN by an unrelated value (previous percolation of any cell; for interflow, the drainable water). | low | Only with parameters outside the feasible range. |
 | 18 | Groundwater evaporation on the ET maps uses the date of the *last* time step for every step. | low | ET maps include groundwater ET outside the requested period. |
 | 19 | With `nQ_sub > 0` and river routing, subbasin outflow adds interflow and groundwater into the surface-runoff series routed to the outlet. | medium | Double counting at the outlet. Not ported (subbasin outputs are redesigned, see roadmap). |
-| 20 | `k_imp` (impervious fraction) is the running maximum of the runoff coefficient over the cells read so far. | ? | Order dependent. **Kept in both modes**: needs a decision by the model owner. |
+| 20 | `k_imp` (impervious fraction) is the running maximum of the runoff coefficient over the cells read so far. | medium | Order dependent. **Fixed in corrected mode (#2)**: per cell, from `imperviousness.asc` where given, else from the urban cell's own runoff coefficient. |
 | 21 | With 11 parameters in `Input.txt`, `GWS_Exp` is undefined (0 in practice: constant groundwater outflow). | medium | The importer and the new core default it to 1 (linear reservoir, the WetSpa default). |
 | 22 | Percolation and interflow are not limited by the water above field capacity. | high | With daily steps and permeable soils one step can drain the soil below field capacity, even below zero (water created; the runoff coefficient then becomes NaN, turned into 0 by `MAX`). |
 | 23 | Soil evaporation is not limited by the water above the residual content. | low | Soil moisture can drop below the residual content. |

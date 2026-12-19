@@ -22,6 +22,9 @@ program test_wetspa
   call test_cell_uh_normalised()
   call test_river_uh_normalised()
   call test_calendar()
+  call test_iuh_cdf()
+  call test_cell_uh_no_cap()
+  call test_impervious_order_independent()
   call test_river_network()
   call test_gauge_uh_selection()
 
@@ -324,6 +327,69 @@ contains
       call check(s > 0.95_dp .and. s < 1.0001_dp, 'river IUH sums to ~1')
     end do
   end subroutine test_river_uh_normalised
+
+  subroutine test_iuh_cdf()
+    real(dp) :: area, f
+    integer :: m, e
+    ! CDF against numerical integration of the IUH (t0 = 10 h, delta = 3 h)
+    area = 0.0_dp
+    do m = 1, 300
+      area = area + 0.05_dp*iuh_ordinate(3.0_dp, 10.0_dp, (m - 0.5_dp)*0.05_dp)
+    end do
+    call check(abs(iuh_cdf(3.0_dp, 10.0_dp, 15.0_dp) - area) < 2.0e-3_dp, 'IUH CDF matches the integral')
+    call check(iuh_cdf(3.0_dp, 10.0_dp, 200.0_dp) > 0.999999_dp, 'IUH CDF tends to 1')
+    ! very peaked IUH: no overflow in exp(2 lambda / t0)
+    f = iuh_cdf(1.0_dp, 500.0_dp, 500.0_dp)
+    call check(f > 0.45_dp .and. f < 0.55_dp, 'IUH CDF finite for a peaked IUH')
+    ! the cut is the first hour with 99.9 % of the volume
+    e = iuh_mass_end(20.0_dp, 48.0_dp)
+    call check(iuh_cdf(20.0_dp, 48.0_dp, e + 0.5_dp) >= 0.999_dp .and. &
+               iuh_cdf(20.0_dp, 48.0_dp, e - 0.5_dp) < 0.999_dp, 'IUH mass cut at 99.9 %')
+  end subroutine test_iuh_cdf
+
+  subroutine test_cell_uh_no_cap()
+    logical :: active(1, 1)
+    real(dp) :: t0(1, 1), dl(1, 1), s, mean
+    type(uh_set_t) :: uh
+    integer :: k
+    active = .true.; t0 = 48.0_dp; dl = 20.0_dp
+    ! legacy: capped at the number of river cells (3)
+    call build_cell_uh(active, t0, dl, 1, 3, .true., uh)
+    call check(uh%kmax(1) <= 3, 'legacy cell IUH capped at the river cells')
+    ! corrected: full tail, volume 1, mean travel time kept
+    call build_cell_uh(active, t0, dl, 1, 3, .false., uh)
+    call check(uh%kmax(1) == iuh_mass_end(20.0_dp, 48.0_dp), 'corrected cell IUH not capped')
+    s = 0.0_dp; mean = 0.0_dp
+    do k = uh%kmin(1), uh%kmax(1)
+      s = s + uh%ordinate(1, k); mean = mean + k*uh%ordinate(1, k)
+    end do
+    call check(abs(s - 1.0_dp) < 1.0e-9_dp, 'corrected cell IUH conserves volume')
+    call check(abs(mean - 48.0_dp) < 1.0_dp, 'corrected cell IUH keeps the mean travel time')
+    ! daily steps: same volume
+    call build_cell_uh(active, t0, dl, 24, 3, .false., uh)
+    s = sum(uh%values(uh%offset(1):uh%offset(1) + uh%kmax(1) - uh%kmin(1)))
+    call check(abs(s - 1.0_dp) < 1.0e-9_dp .and. uh%kmax(1) >= 4, 'corrected daily cell IUH keeps its tail')
+  end subroutine test_cell_uh_no_cap
+
+  subroutine test_impervious_order_independent()
+    ! Two urban cells with different runoff coefficients, a non-urban cell, and one
+    ! cell with an imperviousness value.
+    real(dp) :: runoff(2, 2), dep(2, 2), cond(2, 2), imax(2, 2), imperv(2, 2), k(2, 2), kf(2, 2)
+    runoff = reshape([0.9_dp, 0.6_dp, 0.3_dp, 0.5_dp], [2, 2])
+    dep = 0.05_dp; cond = 3.5_dp
+    imax = reshape([0.0_dp, 0.0_dp, 0.5_dp, 0.5_dp], [2, 2])
+    imperv = -1.0_dp
+    call impervious_grid(runoff, dep, cond, imax, imperv, .false., k)
+    call impervious_grid(runoff(2:1:-1, :), dep, cond, imax(2:1:-1, :), imperv, .false., kf)
+    call check(all(abs(kf(2:1:-1, :) - k) < 1.0e-12_dp), 'corrected k_imp independent of cell order')
+    call check(k(2, 1) < k(1, 1) .and. k(1, 2) == 0.0_dp, 'corrected k_imp per cell, urban cells only')
+    call impervious_grid(runoff, dep, cond, imax, imperv, .true., k)
+    call impervious_grid(runoff(2:1:-1, :), dep, cond, imax(2:1:-1, :), imperv, .true., kf)
+    call check(any(abs(kf(2:1:-1, :) - k) > 1.0e-6_dp), 'legacy k_imp depends on cell order')
+    imperv(1, 2) = 0.4_dp
+    call impervious_grid(runoff, dep, cond, imax, imperv, .false., k)
+    call check(k(1, 2) == 0.4_dp, 'imperviousness grid sets k_imp')
+  end subroutine test_impervious_order_independent
 
   subroutine test_calendar()
     type(legacy_calendar_t) :: cal

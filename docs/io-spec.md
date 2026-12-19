@@ -83,6 +83,7 @@ the catchment carry `NODATA_value` (or any negative value). Row 1 is the norther
 | `t0_h.asc`, `delta_h.asc` | h | Mean and std. dev. of travel time to the outlet | DEM, flow velocity |
 | `t0_s.asc`, `delta_s.asc` | h | Same, to the subbasin river (routing `river`) | DEM, flow velocity |
 | `moisture.asc` | - | Initial relative saturation (only when `k_ss < 0`) | Previous run / estimate |
+| `imperviousness.asc` | - | Optional, corrected mode only: impervious fraction 0–1 per cell (not percent); nodata or < 0 falls back to the land-use table. Any cell with a value > 0 uses the impervious runoff formula | Imperviousness map, e.g. Copernicus HRL |
 
 ## Gauges
 

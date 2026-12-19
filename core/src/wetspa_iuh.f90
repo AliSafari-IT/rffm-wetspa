@@ -21,11 +21,12 @@ module wetspa_iuh
   implicit none
   private
 
-  public :: uh_set_t, iuh_ordinate, build_cell_uh, build_river_uh
+  public :: uh_set_t, iuh_ordinate, iuh_cdf, iuh_mass_end, build_cell_uh, build_river_uh
 
   real(dp), parameter :: MIN_ARG = real(0.01_sp, dp)
   real(dp), parameter :: KEEP_MIN = real(0.001_sp, dp)   !< ordinates below are dropped
   real(dp), parameter :: EDGE_MIN = real(0.0005_sp, dp)  !< defines start/end of a cell IUH
+  real(dp), parameter :: MASS_CUT = 0.999_dp             !< corrected mode: IUH ends at this volume
 
   !> A set of unit hydrographs in model time steps, stored contiguously.
   type :: uh_set_t
@@ -56,6 +57,48 @@ contains
     h2 = (ti - t00)**2/(2.0_dp*delta0**2*ti/t00)
     iuh_ordinate = h1*exp(0.0_dp - h2)
   end function iuh_ordinate
+
+  !> Volume of the IUH arrived by time `t` (h): the IUH is an inverse Gaussian
+  !> distribution with mean t0 and variance delta**2 (lambda = t0**3/delta**2), whose
+  !> cumulative distribution is
+  !>   F(t) = Phi(sqrt(lambda/t)(t/t0 - 1)) + exp(2 lambda/t0) Phi(-sqrt(lambda/t)(t/t0 + 1)).
+  !> The second term is evaluated with erfc_scaled so that it cannot overflow.
+  pure real(dp) function iuh_cdf(delta0, t00, t)
+    real(dp), intent(in) :: delta0, t00, t
+    real(dp), parameter :: SQRT2 = sqrt(2.0_dp)
+    real(dp) :: rl, a, b
+    if (t <= 0.0_dp) then
+      iuh_cdf = 0.0_dp; return
+    end if
+    rl = t00*sqrt(t00/t)/delta0            ! sqrt(lambda/t)
+    a = rl*(t/t00 - 1.0_dp)
+    b = rl*(t/t00 + 1.0_dp)
+    iuh_cdf = 0.5_dp*erfc(-a/SQRT2) &
+      + 0.5_dp*erfc_scaled(b/SQRT2)*exp(2.0_dp*(t00/delta0)**2 - 0.5_dp*b*b)
+    iuh_cdf = min(1.0_dp, max(0.0_dp, iuh_cdf))
+  end function iuh_cdf
+
+  !> Last hourly ordinate of a cell IUH in corrected mode: the first hour m at which
+  !> MASS_CUT of the volume has arrived by m + 1/2 (ordinate m stands for the hour
+  !> around m). No cap: long travel times keep their tail.
+  pure integer function iuh_mass_end(delta0, t00) result(m)
+    real(dp), intent(in) :: delta0, t00
+    integer :: lo, hi, step, mid
+    integer, parameter :: LIMIT = 10000000
+    hi = max(1, ceiling(t00)); lo = 0; step = max(1, ceiling(delta0))
+    do while (iuh_cdf(delta0, t00, hi + 0.5_dp) < MASS_CUT .and. hi < LIMIT)
+      lo = hi; hi = min(LIMIT, hi + step); step = 2*step
+    end do
+    do while (hi - lo > 1)              ! cdf(lo + 1/2) < MASS_CUT <= cdf(hi + 1/2)
+      mid = (lo + hi)/2
+      if (iuh_cdf(delta0, t00, mid + 0.5_dp) < MASS_CUT) then
+        lo = mid
+      else
+        hi = mid
+      end if
+    end do
+    m = max(1, hi)
+  end function iuh_mass_end
 
   !> Value as written by the legacy F6.4 format and read back.
   real(dp) function f64_roundtrip(x) result(y)
@@ -99,7 +142,7 @@ contains
     logical, intent(in) :: active(:, :)      !< cells that get an IUH
     real(dp), intent(in) :: t0(:, :), delta(:, :)   !< hours
     integer, intent(in) :: dt                !< model time step (h), >= 1
-    integer, intent(in) :: nlink             !< number of river cells: caps the IUH length (legacy)
+    integer, intent(in) :: nlink             !< number of river cells: caps the IUH length (legacy only)
     logical, intent(in) :: legacy
     type(uh_set_t), intent(out) :: uh
 
@@ -116,7 +159,12 @@ contains
     length = 1
     do j = 1, ncols
       do i = 1, nrows
-        if (active(i, j)) length = max(length, min(int(t0(i, j) + 5*delta(i, j) + 0.5_dp), max(nlink, 1)))
+        if (.not. active(i, j)) cycle
+        if (legacy) then
+          length = max(length, min(int(t0(i, j) + 5*delta(i, j) + 0.5_dp), max(nlink, 1)))
+        else
+          length = max(length, iuh_mass_end(max(MIN_ARG, delta(i, j)), max(MIN_ARG, t0(i, j))))
+        end if
       end do
     end do
     top = length + 2*dt + 2
@@ -134,8 +182,15 @@ contains
           min_t0 = -1; max_t0 = -1
         end if
         mint = int(max(0.0_dp, t0(i, j) - 3*delta(i, j)) + 0.5_dp)
-        maxt = min(int(t0(i, j) + 5*delta(i, j) + 0.5_dp), nlink)
+        if (legacy) then
+          ! Window t0 + 5 delta, capped at the number of river cells (defect 9).
+          maxt = min(int(t0(i, j) + 5*delta(i, j) + 0.5_dp), nlink)
+        else
+          ! Corrected (#2): no cap; end where MASS_CUT of the volume has arrived.
+          maxt = iuh_mass_end(max(MIN_ARG, delta(i, j)), max(MIN_ARG, t0(i, j)))
+        end if
         maxt = max(maxt, 1)
+        mint = min(mint, maxt)
         sum_uh = 0.0_dp
         do m = mint, maxt
           buf(m) = iuh_ordinate(max(MIN_ARG, delta(i, j)), max(MIN_ARG, t0(i, j)), max(MIN_ARG, real(m, dp)))
@@ -147,7 +202,8 @@ contains
         else
           do m = mint, maxt
             buf(m) = buf(m)/sum_uh
-            if (buf(m) < KEEP_MIN .or. buf(m) > 1.0_dp) buf(m) = 0.0_dp
+            ! Legacy dropped small ordinates, which cut off the tail of broad IUHs.
+            if ((legacy .and. buf(m) < KEEP_MIN) .or. buf(m) > 1.0_dp) buf(m) = 0.0_dp
           end do
         end if
         ! Actual start and end of the hydrograph.
@@ -158,13 +214,15 @@ contains
         end do
         if (min_t0 < 0) min_t0 = mint
         mint = min_t0
-        do m = mint, maxt
-          if (buf(m) < EDGE_MIN) then
-            max_t0 = m - 1; exit
-          end if
-        end do
-        if (max_t0 < 0) max_t0 = maxt
-        maxt = max(mint, max_t0)
+        if (legacy) then
+          do m = mint, maxt
+            if (buf(m) < EDGE_MIN) then
+              max_t0 = m - 1; exit
+            end if
+          end do
+          if (max_t0 < 0) max_t0 = maxt
+          maxt = max(mint, max_t0)
+        end if
 
         if (dt > 1) then
           uh_sum = 0.0_dp

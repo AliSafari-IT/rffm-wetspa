@@ -13,7 +13,7 @@ module wetspa_model
   use wetspa_kinds, only: sp, dp, MAX_PATH
   use wetspa_config, only: config_t, MAP_NAMES
   use wetspa_processes, only: cell_params_t, cell_state_t, cell_fluxes_t, nan_memory_t, cell_step, &
-    impervious_fraction
+    impervious_grid
   use wetspa_iuh, only: uh_set_t, build_cell_uh, build_river_uh
   use wetspa_network, only: river_network_t, build_network
   use wetspa_io
@@ -472,12 +472,12 @@ contains
 
     real(dp), allocatable :: ws(:, :), runoff(:, :), fc(:, :), por(:, :), cond(:, :), pidx(:, :), dep(:, :), &
       imax(:, :), imin(:, :), res(:, :), root(:, :), slope(:, :), wilt(:, :), tp(:, :), te(:, :), tt(:, :), &
-      link(:, :), t0(:, :), dl(:, :), t0h(:, :), dlh(:, :), moist(:, :)
+      link(:, :), t0(:, :), dl(:, :), t0h(:, :), dlh(:, :), moist(:, :), imperv(:, :)
     type(grid_header_t) :: h
     logical, allocatable :: iuh_active(:, :), converted(:, :)
     integer, allocatable :: iuh_index(:, :)
     real(dp), allocatable :: slope_sub(:), k_imp_cell(:, :)
-    real(dp) :: k_imp, slope_tot
+    real(dp) :: slope_tot
     integer :: i, j, c, nlink
     character(len=MAX_PATH) :: d
     character(len=256) :: msg
@@ -513,6 +513,13 @@ contains
     end if
     if (cfg%params%k_ss < 0.0_dp) &
       call read_grid(find_grid(d, [character(16) :: 'moisture', 'Moisture'], .true.), h, moist, hdr)
+    ! Optional impervious fraction (0-1) per cell; corrected mode only.
+    if (.not. cfg%legacy_compat .and. &
+        len_trim(find_grid(d, [character(16) :: 'imperviousness', 'Imperviousness'], .false.)) > 0) then
+      call read_grid(find_grid(d, [character(16) :: 'imperviousness', 'Imperviousness'], .true.), h, imperv, hdr)
+      where (imperv < 0.0_dp .or. imperv == h%nodata) imperv = -1.0_dp
+      if (any(imperv > 1.0_dp)) call fail('imperviousness.asc must hold fractions 0-1 (not percent)')
+    end if
 
     nsubs = nint(maxval(ws))
     if (nsubs < 1) call fail('watershed.asc has no subbasin ids > 0')
@@ -523,17 +530,13 @@ contains
     ! slope m/m. Only cells inside a subbasin with a root zone and a runoff coefficient
     ! are converted and counted in their subbasin.
     allocate (converted(hdr%nrows, hdr%ncols), source=.false.)
-    allocate (k_imp_cell(hdr%nrows, hdr%ncols), source=0.0_dp)
+    if (.not. allocated(imperv)) allocate (imperv(hdr%nrows, hdr%ncols), source=-1.0_dp)
+    allocate (k_imp_cell(hdr%nrows, hdr%ncols))
+    call impervious_grid(runoff, dep, cond, imax, imperv, cfg%legacy_compat, k_imp_cell)
     allocate (slope_sub(nsubs), cell_sub(nsubs), kg_sub(nsubs))
-    slope_sub = 0.0_dp; cell_sub = 0; slope_tot = 0.0_dp; k_imp = 0.0_dp
+    slope_sub = 0.0_dp; cell_sub = 0; slope_tot = 0.0_dp
     do i = 1, hdr%nrows
       do j = 1, hdr%ncols
-        if (runoff(i, j) > 0.0_dp .and. dep(i, j) < real(0.1_sp, dp)) then
-          ! Legacy: k_imp is the running maximum of the runoff coefficient over the cells
-          ! read so far (see docs/legacy-review.md).
-          k_imp = max(k_imp, runoff(i, j))
-          k_imp_cell(i, j) = impervious_fraction(k_imp, cond(i, j))
-        end if
         if (ws(i, j) > 0.0_dp .and. root(i, j) > 0.0_dp .and. runoff(i, j) > 0.0_dp) then
           converted(i, j) = .true.
           fc(i, j) = fc(i, j)*root(i, j)*1000.0_dp

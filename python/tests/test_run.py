@@ -120,3 +120,33 @@ def test_nested_gauges(tmp_path, wetspa_bin):
         key=lambda i: series["outlet"]["qs_m3s"][i],
     )
     assert out_peak >= peak
+
+
+def _write_like(template, path, value):
+    """An ESRI ASCII grid with the header of `template`, filled with `value` inside
+    the catchment and nodata outside."""
+    lines = template.read_text().splitlines()
+    header, rows = lines[:6], lines[6:]
+    nodata = header[5].split()[1]
+    out = [" ".join(nodata if v == nodata else str(value) for v in r.split()) for r in rows]
+    path.write_text("\n".join(header + out) + "\n")
+
+
+def test_imperviousness_grid(tmp_path, wetspa_bin):
+    """An imperviousness grid (#2) turns rainfall into more fast runoff, only in
+    corrected mode, and percent values are rejected."""
+    basin = make_basin(tmp_path, nsteps=150)
+    cfg = basin.config.model_copy(update={"maps": []})
+    base = run(cfg.model_copy(update={"output_dir": tmp_path / "base"}), executable=wetspa_bin)
+    ws = cfg.grid_dir / "watershed.asc"
+    _write_like(ws, cfg.grid_dir / "imperviousness.asc", 0.5)
+    sealed = run(cfg.model_copy(update={"output_dir": tmp_path / "sealed"}), executable=wetspa_bin)
+    assert sum(sealed.discharge["qs_m3s"]) > 1.2 * sum(base.discharge["qs_m3s"])
+    legacy = cfg.model_copy(update={"legacy_compat": True})
+    a = run(legacy.model_copy(update={"output_dir": tmp_path / "la"}), executable=wetspa_bin)
+    (cfg.grid_dir / "imperviousness.asc").unlink()
+    b = run(legacy.model_copy(update={"output_dir": tmp_path / "lb"}), executable=wetspa_bin)
+    assert a.discharge["q_m3s"] == b.discharge["q_m3s"]
+    _write_like(ws, cfg.grid_dir / "imperviousness.asc", 50)
+    with pytest.raises(Exception, match="fractions 0-1"):
+        run(cfg.model_copy(update={"output_dir": tmp_path / "pct"}), executable=wetspa_bin)

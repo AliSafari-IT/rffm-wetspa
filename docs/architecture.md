@@ -67,7 +67,7 @@ corrected mode; that is tracked as a follow-up.
 | | `legacy_compat = .false.` (default) | `legacy_compat = .true.` |
 |---|---|---|
 | Purpose | Production runs in RFFM | Reproduce published / calibrated legacy results |
-| Defects of [legacy-review.md](legacy-review.md) | Fixed (except 9 and 20) | Reproduced |
+| Defects of [legacy-review.md](legacy-review.md) | Fixed (9 and 20 per #2) | Reproduced |
 | Water balance | Closes per cell (unit-tested) | As legacy |
 | Verified by | Unit tests, end-to-end tests | Regression against the legacy binary |
 
@@ -86,8 +86,8 @@ These options are offered when WetSpa is picked in the platform's model selector
 | Routing | **`river`** is the default, so gauges and nested evaluation work without extra steps; `outlet` remains selectable |
 | Optional schemes | Antecedent runoff (#8) and Boussinesq recession (#9) are **hidden in the UI** and marked experimental in the API/CLI until the stage-5 evaluation on the test basins shows they improve results |
 | Time step | Hourly for flood events and small basins, daily for long-term water balance; both offered |
-| k_imp (defect 20) | Corrected mode: **per cell**, from an imperviousness grid when given, else from the land-use table. Legacy mode keeps the running maximum (#2) |
-| IUH length (defect 9) | Corrected mode: **no cap**; each IUH is cut where 99.9 % of its volume has arrived and rescaled to 1, so no water is lost. Legacy mode keeps the cap (#2) |
+| k_imp (defect 20) | Corrected mode: **per cell**, from an imperviousness grid when given, else from the land-use table. Legacy mode keeps the running maximum (#2, implemented) |
+| IUH length (defect 9) | Corrected mode: **no cap**; each IUH is cut where 99.9 % of its volume has arrived and rescaled to 1, so no water is lost. Legacy mode keeps the cap (#2, implemented) |
 
 ## Extending the model
 
