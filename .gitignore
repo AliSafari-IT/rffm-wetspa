@@ -1,0 +1,112 @@
+# ============================================================
+# Fortran project .gitignore
+# ============================================================
+
+# ---- Compiled object files ----
+*.o
+*.obj
+*.lo
+*.slo
+*.ko
+
+# ---- Fortran module / submodule files ----
+*.mod
+*.MOD
+*.smod
+*.SMOD
+
+# ---- Libraries ----
+*.a
+*.lib
+*.la
+*.lai
+*.so
+*.so.*
+*.dylib
+*.dll
+*.def
+
+# ---- Executables ----
+*.exe
+*.EXE
+*.out
+*.app
+*.x
+
+# ---- Debug / linker artifacts ----
+*.pdb
+*.PDB
+*.ilk
+*.map
+*.exp
+*.dSYM/
+*.su
+*.idb
+*.pch
+*.res
+*.ncb
+*.sbr
+*.bsc
+
+# ---- Compiler-generated intermediate / listing files ----
+*.i
+*.i90
+*.lst
+*.optrpt
+*.gcno
+*.gcda
+*.gcov
+*.d
+*__genmod.f90
+*__genmod.mod
+
+# ---- Build directories ----
+Debug/
+Release/
+build/
+_build/
+bin/
+obj/
+x64/
+Win32/
+
+# ---- Build logs ----
+BuildLog
+ErrorLog
+*.plg
+*.log
+
+# ---- Visual Fortran / Developer Studio / Visual Studio user files ----
+*.opt
+*.aps
+*.suo
+*.user
+*.u2d
+*.vfproj.user
+.vs/
+
+# ---- fpm / CMake / Make ----
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json
+install_manifest.txt
+
+# ---- Model run outputs / logs (WetSpa) ----
+Log_*.txt
+Log_*.chk
+LOG_*.TXT
+Test_*.txt
+*.chk
+
+# ---- Editor / OS files ----
+*~
+*.swp
+*.swo
+*.bak
+*.tmp
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

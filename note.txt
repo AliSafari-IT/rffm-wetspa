@@ -1,0 +1,62 @@
+	write (SimInfo,'(A)') repeat ('_', 99)
+	write (SimInfo,'(A)') '_____ W_e_t_S_p_a___S_i_m_u_l_a_t_i_o_n___I_n_f_o___P_a_g_e _____'
+	write (SimInfo,'(15x,A)') "If YOU mess up with the format of this page, you deserve what you get!"	
+	write (SimInfo,'(A)') repeat ("*", 99)
+	write(SimInfo,'(a)') "Help:"
+	write(SimInfo,'(a)') "  I. write all information between two hash symbols like #catchment_01#"
+	write(SimInfo,'(a)') " II. use underscore '_' to connect words"
+	write(SimInfo,'(a)') "III. use this format yyyymmddhh to define start/end points of simulation periods, in which hh is -"
+	write(SimInfo,'(a)') "Hour in 24 Hour time format, e.g., 2005/12/31 at 4pm must be written as 2005123116"
+	write(SimInfo,'(a)') " IV. do NOT change the order of items. The model finds these information in order of:"
+	write(SimInfo,'(a)') "catchment name, simulation periods, calculations at nested subbasins, WetSpa executable files, and"
+	write(SimInfo,'(a)') "whether or not the model shows notifications and intermediate results."
+	write(SimInfo,'(A)') repeat ("*", 99)
+	write(SimInfo,'(A)') "1. Catchment name:"
+	write(SimInfo,'(A)') " #"//trim(WatershedName)//"#"
+	write(SimInfo,'(A)') " "
+	write(SimInfo,'(A)') "2. WetSpa Simulation Periods (Format: YYYYMMDDHH):"
+	write(SimInfo,'(A)') " A) Calibration period:"
+  	write(SimInfo,'(A,I10,A1)') "    from: #",Ldate1_Cal,"#"
+ 	write(SimInfo,'(A,I10,A1)') "      to: #",Ldate2_Cal,"#"
+	write(SimInfo,'(A)') " B) Validation period:"
+  	write(SimInfo,'(A,I10,A1)') "    from: #",Ldate1_Val,"#"
+ 	write(SimInfo,'(A,I10,A1)') "      to: #",Ldate2_Val,"#"
+	write(SimInfo,'(A)') " "
+	write(SimInfo,'(A)') "3. Calculations at interior points:"
+	write(SimInfo,'(A)') "(WetSpa can calculate outflow hydrographs at basin as well as  subbasins "
+	write(SimInfo,'(A)') "outlets. These sub-basins should already have been specified in the file "
+	write(SimInfo,'(A)') "..\Model\input\Input.txt; hence, to get outflow at the main basin outlet "
+	write(SimInfo,'(A)') "enter 1 and to get outflow at basin and subbasin outlets enter 2)."
+ 	write(SimInfo,'(A,I1,A1)') " #",Lchoice,"#"
+	write(SimInfo,'(A)') " "
+	write(SimInfo,'(A)') "4. Should WetSpa shows runtime notifications and give intermediate results?"
+	write(SimInfo,'(A)') "(Enter 1  for Yes and 2 for No; if yes, see ..\Model\Output\InterResults.txt for more details)"
+ 	write(SimInfo,'(A,I1,A1)') " #",k,"#"
+	write(SimInfo,'(A)') " "
+	write(SimInfo,'(A)') "5. Model performance evaluation:"
+	write(SimInfo,'(A)') "(Enter 'On' to switch on the model performance evaluation at the end of model run, if not interested type 'Off'!)"
+	write(SimInfo,'(A)') " #"//Evalu_Switch//"#   --> If opted ON, then the model evaluation results would be given"
+	write(SimInfo,'(A)') " in the model output folder."
+	write (SimInfo,'(A)') Repeat("*",99)
+
+	
+	
+	
+	
+	
+	
+	
+		WatershedName=Item(2)
+	read (Item(3),'(i10)') Ldate1_Cal
+	read (Item(4),'(i10)') Ldate2_Cal
+	read (Item(5),'(i10)') Ldate1_Val
+	read (Item(6),'(i10)') Ldate2_Val
+	read (Item(7), '(i1)') Lchoice
+	read (Item(8), '(i1)') k
+	if (k==1) then 
+		NotifyMe=.true.
+	else
+		NotifyMe=.false.
+	endif
+	Evalu_Switch = To_Upper (Item(9))
+	Notification= " The model evaluation switch is "//char(16)//trim(Evalu_Switch)//char(17)

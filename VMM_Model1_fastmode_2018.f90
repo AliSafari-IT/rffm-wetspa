@@ -1,0 +1,691 @@
+PROGRAM MODEL1_2018_Fast
+	!		WetSpa Extension, Semi-distributed model on small subcatchment scale
+	!		input files
+	!		from subdirectory ..\..\model\input\       
+	!	1. P.txt, rainfall series
+	!	2. pet.txt, potential evapotranspiration series
+	!	3. Input.txt, input lumped parameters
+	!		from subdirectory ..\..\model\output\
+	!	4. Mean.txt, mean parameters of each subWatershed
+	!	5. UH_Sub_h.txt, IUH to the Watershed outlet from each subWatershed
+	!	6. UH_Sub_s.txt, IUH of each subWatershed
+	!	7. uh_river.txt, IUH of main rivers
+	!		from subdirectory ..\..\arcviewl\ascii\
+	!	8. Watershed.asc, definition of subWatershed
+	!		output files (stored in the subdirectory ..\..\model\output\)
+	!	1. q_tot.txt, predicted Watershed outflow hydrograph
+	!	2. Q_SUB.txt, predicted subWatershed outflow hydrograph
+	!	3. balace.txt, water balance for the simulation period
+
+REAL :: start, finish
+CHARACTER (LEN=13) :: HELP
+
+! ------------------------------------------------------------------------------------
+CALL CPU_TIME(start)
+! -------------------------------------------------------------------------------------
+
+DO i=1,2
+	PRINT*, ' '
+ENDDO
+
+PRINT*, '               Model simulation on small subcatchment scale'
+PRINT*, ' '
+PRINT*, '                Department of Hydrology and Hydraulic Engineering'
+PRINT*, '                Faculty of Engineering '
+PRINT*, '                Vrije Universiteit Brussel '
+PRINT*, '                Pleinlaan 2, 1050 Brussels, Belgium'
+PRINT*, '                Website: http://www.vub.ac.be/WetSpa/'
+PRINT*, '              ------------------------------------------------'
+PRINT*, ' '
+PRINT*, ' '
+PRINT*, ' Last up-date: APR. 2018'
+PRINT*, ' Compiled by MinGW/GFortran v5.0.3'
+PRINT*, ' '
+PRINT*, ' '
+
+OPEN (10, FILE='..\..\model\output\MetaData.txt',STATUS='old')
+READ (10,*)
+READ (10,*) NSUBS	!Number of subcatchments from the file Mean.txt
+READ (10,*)
+READ (10,*) Nr		!Length (time-steps) of rainfall series (Nr)
+READ (10,*)
+READ (10,*) NU		!Maximum number of units in Unit Hydrographs of UH_Sub_h.txt (NU)
+READ (10,*)
+READ (10,*) NCols	!Number of columns (NCols)
+READ (10,*)
+READ (10,*) NRows	!Number of rows (NRows)
+READ (10,*)
+READ (10,*) NSIZE	!Grid cell size (NSIZE)
+READ (10,*)
+READ (10,*) np		!Number of precipitation stations from Thiessen_P.asc (np)
+READ (10,*)
+READ (10,*) NQ_SUB	!Number of subwtersheds for discharge output (NQ_SUB)
+
+
+!****************************************************************************
+lchoice=1
+CALL SEMIMODEL(start, finish, NSUBS,nr,nu,np,NSIZE,NQ_SUB,lchoice)
+
+CALL CPU_TIME(finish)
+
+RunTime= finish-start
+
+If (RunTime<60.001) THEN	
+	WRITE(*, 10001) RunTime
+ELSEIF (RunTime>60.001 .and. RunTime<3600.01) THEN
+	WRITE(*, 10002) RunTime/60.0
+ELSE
+	WRITE(*, 10003) RunTime/3600.0
+ENDIF
+10001	FORMAT('Run-time was ', F4.1," seconds.")
+10002	FORMAT('Run-time was ', F5.2," minutes.")
+10003	FORMAT('Run-time was ', F10.2," hours.")
+PRINT*
+PRINT*
+
+PRINT*, CHAR(7)
+PRINT*, CHAR(7)
+
+End program
+
+!========================================================================!
+SUBROUTINE SEMIMODEL(start, finish, NSUBS,nr,nu,np,NSIZE,NQ_SUB,lchoice)
+!        subroutine semimodel(NCols,NRows,NSUBS,nr,nu,np,ne,ntm,NSIZE,NQ_SUB,lchoice)
+!		Semi-distributed model on small subcatchment scale
+REAL :: KI_SUB					!interflow scaling factor
+REAL :: KG_TOT					!groundwater flow recession coefficient
+REAL :: K_SS					!intial soil moisture vs field capacity
+REAL :: K_EP					!plant coefficient
+REAL :: g0					!initial groundwater storage
+REAL :: G_Max					!maximum groundwater storage
+REAL :: K_SNOW,K_RAIN				!temperature and rainfall coefficient for snow melt
+REAL :: K_RUN					!rainfall intensity adjusting coefficient for runoff coefficient	 
+REAL :: P_MAX					!maximum rainfall intensity used for calculating runoff coefficient
+REAL :: T0					!temperature shreshold for calculating snowmelt
+REAL :: RunTime					!Run Time in second
+REAL :: p(nr,np)!,pet(nr,ne),t(nr,ntm)		!rainfall, potential evapotranspiration and teperature
+REAL :: elevation(NSUBS)!,eleva_t(ntm)		!mean elevation & elevation of the temperature station
+REAL :: Runoff_Co(NSUBS),slope(NSUBS)		!potential runoff coefficient and slope
+REAL :: conductivity(NSUBS),porosity(NSUBS)	!conductivity and porosity
+REAL :: fieldcap(NSUBS),poreindex(NSUBS)	!field capacity and pore distribution index
+REAL :: wilting(NSUBS),residual(NSUBS)		!wilting point and residual moisture
+REAL :: INTERC_MAX(NSUBS),INTERC_MIN(NSUBS)	!maximum and minimum interception capacity
+REAL :: depression(NSUBS),rootdepth(NSUBS)	!depression capacity and root depth
+REAL :: imp(NSUBS),area_sub(NSUBS)		!percentage of impervious area and subarea
+REAL :: uh(NSUBS,0:nu),uh_river(NSUBS,0:nu)	!IUH of subWatershed and river
+REAL :: qs(nr),qi(nr),qg(nr)			!overland flow, interflow and groundwater flow
+REAL :: qs_sub(nr),qi_sub(nr),qg_sub(nr)	!qs, qi and qg of subWatershed
+REAL :: qsr_sub(nr),qir_sub(nr)			!qs and qi of main river
+REAL :: rain(nr),interc(nr),temp(nr)		!Watershed average rainfall, interception and temperature
+REAL :: ss(nr),infil(nr)			!Watershed soil moisture and infiltration
+REAL :: et(nr),perco(nr)			!Watershed evapotranspiration and percolation
+REAL :: rs(nr),ri(nr)				!Watershed surface runoff and interflow
+REAL :: rg(nr),gt(nr)				!Watershed groundwater flow and storage
+REAL :: Q_SUB(NQ_SUB,nr)			!discharge at subWatershed outlet
+REAL :: mon(12),nd(nr)				!month and date of the year
+REAL :: WEIGHT(NSUBS)				!WEIGHT of each subWatershed
+REAL :: ki(NSUBS),kg(NSUBS)			!interflow factor and baseflow recession coefficient
+REAL :: P_sub(nr,NSUBS), PET_SUB(nr,NSUBS),TEMP_SUB(nr,NSUBS)	!, cell(NSUBS)
+INTEGER :: no_sub(NSUBS)			!number of subWatersheds for discharge output
+INTEGER :: uh_max(NSUBS),uh_min(NSUBS)		!start and end time of IUH
+INTEGER :: uhr_max(NSUBS),uhr_min(NSUBS)	!start and end time of IUH river
+INTEGER :: year(nr),month(nr),day(nr),hour(nr)
+CHARACTER(len=10) help
+
+
+data (mon(i),i=1,12)/31,28,31,30,31,30,31,31,30,31,30,31/
+
+!****************************************************************************
+!PRINT*, 'input global parameters '
+
+OPEN (10,FILE='..\..\model\input\Input.txt',STATUS='old')
+	READ (10,*)
+	READ (10,*) dt	!time interval in hour
+	READ (10,*)
+	READ (10,*) KI_SUB,KG_TOT,K_SS,K_EP,g0,G_Max,T0,K_SNOW,K_RAIN,K_RUN,P_MAX
+	READ (10,*) help, NQ_SUB						
+	if (NQ_SUB>0) THEN
+		READ (10,*) (no_sub(i),i=1,NQ_SUB)
+	ENDIF
+CLOSE (10)
+
+!****************************************************************************
+!PRINT*, 'input spatial parameters'
+
+OPEN (20, FILE='..\..\model\output\Mean.txt',STATUS='old')
+	Area_Watershed=0.0	!Watershed area
+	Slope_tot=0.0										
+	READ (20,*)
+	DO i=1,NSUBS
+		READ (20,*) help,Runoff_Co(i),slope(i),conductivity(i),porosity(i),fieldcap(i),&
+		poreindex(i),wilting(i),residual(i),INTERC_MAX(i),INTERC_MIN(i), &
+		depression(i),rootdepth(i),imp(i),area_sub(i),elevation(i)
+		area_sub(i)=max(real(NSIZE*NSIZE), area_sub(i)*1000000.0)
+		fieldcap(i)=fieldcap(i)*rootdepth(i)*1000.0
+		porosity(i)=porosity(i)*rootdepth(i)*1000.0
+		depression(i)=max(0.01,depression(i))
+		wilting(i)=wilting(i)*rootdepth(i)*1000.0
+		residual(i)=residual(i)*rootdepth(i)*1000.0
+		conductivity(i)=conductivity(i)*dt
+		slope(i)=slope(i)/100.0
+		Slope_tot=Slope_tot+slope(i)*area_sub(i)
+	Area_Watershed=Area_Watershed+area_sub(i)
+	ENDDO
+	!PRINT*, 'baseflow flow recession coefficient for each subcatchment'
+
+	Slope_tot=Slope_tot/Area_Watershed
+	do i=1,NSUBS
+		WEIGHT(i)=area_sub(i)/Area_Watershed
+	ki(i)=KI_SUB
+	kg(i)=KG_TOT*(slope(i)/Slope_tot)**2.0
+	ENDDO
+CLOSE (20)
+!****************************************************************************
+!PRINT*, ' input IUH'
+IF (NQ_SUB==0) THEN
+	PRINT*
+	PRINT*
+	PRINT*
+	PRINT*, '                       Performing simulation of outflow' 
+	PRINT*, '                                      at' 
+	PRINT*, '                                 basin outlet' 
+	OPEN (30, FILE='..\..\model\output\UH_Sub_h.txt',STATUS='old')
+	PRINT*
+	PRINT*
+	PRINT*
+	PRINT*, 'See results in files: BALANCE.txt and Q_tot.txt '
+ELSE
+	PRINT*, '                       Performing simulation of outflow' 
+	PRINT*, '                                      at' 
+	PRINT*, '                         basin and subbasins outlets' 
+	OPEN (30, FILE='..\..\model\output\UH_Sub_s.txt',STATUS='old')
+	PRINT*
+	PRINT*
+	PRINT*, 'See results in files: BALANCE.txt, Q_SUB.txt and Q_tot.txt '
+	PRINT*
+	PRINT*
+	PRINT*
+ENDIF
+
+DO i=1,NSUBS
+	READ (30,*) uh_min(i),uh_max(i),(uh(i,j),j=uh_min(i),uh_max(i))
+ENDDO
+CLOSE (30)
+
+OPEN (40, FILE='..\..\model\output\uh_river.txt',STATUS='old')
+DO i=1,NSUBS
+	READ (40,*) uhr_min(i),uhr_max(i),(uh_river(i,j),j=uhr_min(i),uhr_max(i))
+	do j=1,uhr_min(i)-1
+		uh_river(i,j)=0.0
+	ENDDO
+ENDDO
+CLOSE (40)
+
+!*****************************************************************
+!calculate the date of the year
+OPEN (10,FILE='..\..\model\input\P.txt',STATUS='old')
+	READ(10,*)
+	do i=1,nr	! Nr=length of rainfall series
+		READ (10,*) year(i),month(i),day(i),hour(i),(p(i,j),j=1,np)
+
+		if (i>1 .and. year(i)==year(i-1)) THEN
+			GOTO 5000
+		ENDIF
+		nxx=1900
+		do ny=1900,year(i)
+			if (ny==nxx+4) THEN
+				nxx=ny
+			ENDIF
+		ENDDO
+		if (year(i)==nxx) THEN			!test the date in February
+			mon(2)=29
+		ENDIF
+5000			nd(i)=0
+
+		if (month(i)==1) THEN
+			nd(i)=day(i)
+		ELSE
+			do j=1,month(i)-1
+				nd(i)=nd(i)+mon(j)
+			ENDDO
+			nd(i)=nd(i)+day(i)
+		ENDIF
+	ENDDO
+
+CLOSE (10)
+
+!****************************************************************************
+!PRINT*, 'initialization................................'
+
+DO i=1,nr	! Nr=length of rainfall series
+	rain(i)=0.0
+	temp(i)=0.0
+	interc(i)=0.0
+	ss(i)=0.0
+	infil(i)=0.0
+	et(i)=0.0 
+	perco(i)=0.0
+	rs(i)=0.0
+	ri(i)=0.0
+	rg(i)=0.0
+	gt(i)=0.0
+	qs(i)=0.0
+	qi(i)=0.0
+	qg(i)=0.0
+	IF (NQ_SUB>0) THEN
+		DO j=1,NQ_SUB
+			Q_SUB(j,i)=0.0
+		ENDDO
+	ENDIF
+ENDDO
+
+DO i=1,3
+    PRINT*, ' '
+ENDDO
+
+!****************************************************************************
+!PRINT*, 'model simulation'
+OPEN (60,FILE='..\..\model\output\BALANCE.txt') 
+OPEN (70,FILE='..\..\model\output\Q_tot.txt')
+OPEN (80,FILE='..\..\model\output\Q_SUB.txt')
+
+IF (K_SNOW<0.0) THEN
+	WRITE (60,120)
+	WRITE (70,130)
+ELSE
+	WRITE (60,125)
+	WRITE (70,135)
+ENDIF
+
+120     FORMAT ("YYYY MM DD HH  Rainfall Interception SoilMoisture Infiltration Evapotrans.",&
+" Percolation SurfaceRunoff InterFlow  GroundWater TotalRunoff GWStorage")
+125     FORMAT ("YYYY MM DD HH  Rainfall Interception SoilMoisture Infiltration Evapotrans.",&
+" Percolation SurfaceRunoff InterFlow  GroundWater TotalRunoff GWStorage  T(°c)")
+130     FORMAT ("YYYY MM DD HH  Rainfall SurfaceRunoff InterFlow GW.Flow  TotalFlow")
+135     FORMAT ("YYYY MM DD HH  Rainfall SurfaceRunoff InterFlow GW.Flow  TotalFlow   T(°c)")
+
+OPEN (100,FILE='..\..\model\output\Subbasin_P.txt',STATUS='old') 
+OPEN (110,FILE='..\..\model\output\Subbasin_E.txt',STATUS='old') 
+
+READ (100,*)
+READ (110,*)
+
+IF (K_SNOW >= 0.0) THEN
+	OPEN (120,FILE='..\..\model\output\Subbasin_T.txt',STATUS='old') 
+	READ (120,*)
+ENDIF
+
+DO i=1,nr
+	READ (100,*) help,help,help,help,(P_sub(i,j),j=1,NSUBS)
+	READ (110,*) help,help,help,help,(PeT_SUB(i,j),j=1,NSUBS)
+	If (K_SNOW >= 0.0) THEN
+		READ (120,*) help,help,help,help,(TEMP_SUB(i,j),j=1,NSUBS)
+	ENDIF
+ENDDO
+
+CLOSE (100)
+CLOSE (110)
+If (K_SNOW >= 0.0) THEN
+	CLOSE (120)
+ENDIF
+
+!   description of state variables and their initial values  			
+DO i=1,NSUBS
+	v_ss=fieldcap(i)*K_SS	!soil moisture
+!	v_ss1=0.0				!virtual soil moisture
+	V_SInt=0.0				!interception storage
+	V_SDep=0.0				!depression storage
+	v_gt=g0					!groundwater storage
+	V_Rain=0.0				!rainfall
+	V_PET=0.0				!potential evapotranspiration
+	V_NetP=0.0				!net precipitation
+	V_Infil=0.0				!infiltration
+	V_RS=0.0				!excess rainfall
+	v_crain=0.0				!cumulative excess rainfall
+	V_Depre=0.0				!depression
+	V_Interc=0.0			!interception
+	v_run=0.0				!v_run=actual runoff coefficient
+	V_EI=0.0				!evaporation from interception storage
+	V_ED=0.0				!evaporation from depression storage
+	V_ES=0.0				!evapotranspiration from soil
+	v_eg=0.0				!evapotranspiration from groundwater storage				
+	V_Perco=0.0				!percolation
+	V_RI=0.0				!interflow 
+	v_rg=0.0				!groundwater flow in mm
+	v_qg=0.0				!groundwater flow in m^3/s
+	V_SM=0.0				!snowmelt mm
+
+	DO m=1,nr
+		qs_sub(m)=0.0
+		qi_sub(m)=0.0
+		qg_sub(m)=0.0
+		IF (lchoice==2) THEN
+			qsr_sub(m)=0.0
+			qir_sub(m)=0.0
+		ENDIF
+	ENDDO
+
+	IF (month(1)==11) THEN
+		V_Snow=0.0
+	ELSEIF (month(1)==12) THEN
+		V_Snow=0.0
+	ELSEIF (month(1)==1) THEN
+		V_Snow=0.0
+	ELSEIF (month(1)==2) THEN
+		V_Snow=0.0
+	ELSE
+		V_Snow=0.0
+	ENDIF
+!****************************************************************************
+	DO j=1,nr   ! Nr=length of rainfall series  
+
+!	precipitation and potential evapotranspiration for each subWatershed
+		V_Rain=P_sub(j,i)			!subWatershed rainfall 
+		V_PET=PeT_SUB(j,i)*K_EP		!subWatershed potential evapotranspiration
+!****************************************************************************
+! 'Snowmelt'
+		IF (K_SNOW < 0.0) THEN
+			V_SM=0.0	!snowmelt mm
+			GOTO 10000
+		ELSE
+			T_SUB=TEMP_SUB(j,i)
+		ENDIF
+
+		if (T_SUB<=T0) THEN
+			V_SM=0.0
+			V_Snow=V_Snow+V_Rain		
+			V_EI=0.0
+			V_Interc=0.0
+			V_SInt=0.0
+			V_NetP=0.0 !net precipitation
+			V_RS=0.0
+			V_Infil=0.0
+			V_ED=0.0
+			V_Depre=0.0
+			V_SDep=0.0
+			V_ES=0.0
+			V_RI=0.0
+			V_Perco=0.0
+			goto 20000
+		ELSEIF (V_Snow<=0.0) THEN
+			V_SM=0.0
+			goto 10000 
+		ELSE
+			V_SM=min((K_SNOW*(T_SUB-T0)*dt/24+K_RAIN*V_Rain*(T_SUB-T0)*dt/24),V_Snow) !snowmelt mm
+			V_Snow=V_Snow-V_SM
+		ENDIF
+
+!****************************************************************************
+! PRINT*, ' interception'
+10000		IF (V_Rain>0.0 .or. V_SInt>0.0) THEN
+			C_MAX=INTERC_MAX(i)
+			C_MIN=INTERC_MIN(i)
+			nd0=nd(j)
+			CAP_I=CAPACITY_I(nd0,C_MAX,C_MIN)		!calculate interception capacity
+			
+			IF (V_PET<V_SInt) THEN
+				V_EI=V_PET							
+			ELSE
+				V_EI=V_SInt
+			ENDIF
+			
+			IF (V_Rain<=(CAP_I-V_SInt)) THEN
+				V_Interc=V_Rain
+			ELSE
+				V_Interc=max(0.0,CAP_I-V_SInt)
+			ENDIF
+			
+			V_SInt=MAX(0.0,V_SInt+V_Interc-V_EI)
+			V_NetP=V_Rain-V_Interc !V_NetP=net precipitation
+		ELSE
+			V_EI=0.0
+			V_Interc=0.0
+			V_SInt=0.0
+			V_NetP=0.0  !net precipitation
+		ENDIF
+
+!****************************************************************************
+!PRINT*, 'Rainfall excess and infiltration'
+
+		V_NetP=V_NetP+V_SM			!V_NetP=net precipitation   !V_SM: snowmelt mm
+
+		IF (V_NetP>0.0) THEN
+			IF (V_NetP>=P_MAX) THEN
+				cp=1.0
+			ELSE
+				cp=K_RUN-(K_RUN-1.0)*V_Rain/P_MAX
+			ENDIF
+
+			v_run=Min(1.0, imp(i)+(Runoff_Co(i)-imp(i))*(v_ss/porosity(i))**cp)	 !v_run: actual runoff coefficient , v_ss: soil moisture
+			V_RS=V_NetP*v_run				! V_RS: excess rainfall
+			V_Infil=V_NetP*(1-v_run)
+			IF (v_ss>0.9*porosity(i)) THEN		!for saturation overland flow
+				V_RS=V_NetP
+				V_Infil=0.0
+			ENDIF
+		ELSE
+			V_RS=0.0
+			V_Infil=0.0
+		ENDIF
+!****************************************************************************
+!PRINT*, 'depression and overland flow'
+		IF (V_RS>0.0) THEN
+			IF ((V_PET-V_EI)<V_SDep) THEN
+				V_ED=V_PET-V_EI
+			ELSE
+				V_ED=V_SDep
+			ENDIF
+			V_SDep1=V_SDep
+			v_crain=V_RS-depression(i)*LOG(1.0001-V_SDep/depression(i))
+			V_Depre=V_RS*EXP(0.0-v_crain/depression(i))
+			V_SDep=MAX(0.0,V_SDep+V_Depre-V_ED)
+			if (V_SDep>=depression(i)) THEN
+				V_Depre=depression(i)-V_SDep1
+				V_SDep=depression(i)
+			ENDIF
+			V_RS=V_RS-V_Depre
+		ELSEIF (V_SDep>0.0) THEN
+			IF ((V_PET-V_EI)<V_SDep) THEN
+				V_ED=V_PET-V_EI
+			ELSE
+				V_ED=V_SDep
+			ENDIF
+			v_run=Runoff_Co(i)*v_ss/porosity(i)		!v_run=actual runoff coefficient       
+			V_Infil=max(0.0,(V_SDep-V_ED)*(1-v_run))
+			V_Depre=0.0
+			V_SDep=V_SDep-V_ED-V_Infil
+			V_RS=0.0
+		ELSE
+			V_ED=0.0
+			V_Depre=0.0
+			V_SDep=0.0
+			V_RS=0.0
+		ENDIF
+
+!****************************************************************************
+!PRINT*, 'evapotranspiration from soil'
+		IF (v_ss>residual(i)) THEN
+			IF (v_ss<fieldcap(i)) THEN
+				V_ES=(V_PET-V_EI-V_ED)*((v_ss-wilting(i))/(fieldcap(i)-wilting(i)))
+			ELSE
+				V_ES=max(0.0,V_PET-V_EI-V_ED)
+			ENDIF
+		ELSE
+			V_ES=0.0
+		ENDIF
+		IF (imp(i)>0.0) THEN
+			V_ES=V_ES*(1-imp(i))
+		ENDIF
+
+!****************************************************************************
+!PRINT*, 'groundwater recharge and interflow'
+
+		temp1=porosity(i)-residual(i)
+		IF ((v_ss-V_ES)>fieldcap(i)) THEN
+			V_Perco=conductivity(i)*((v_ss-V_ES-residual(i))/temp1)**poreindex(i) !percolation
+		ELSE
+			V_Perco=0.0
+		ENDIF
+
+		temp2=v_ss-V_ES-V_Perco-residual(i)
+		IF ((v_ss-V_ES-V_Perco)>fieldcap(i)) THEN
+			V_RI=ki(i)*slope(i)*conductivity(i)*(temp2/temp1)**poreindex(i)  !interflow
+		ELSE
+			V_RI=0.0
+		ENDIF
+
+
+
+!****************************************************************************
+!PRINT*, 'groundwater reservoir'
+20000				continue
+		v_rg=kg(i)*v_gt**1.0
+		v_qg=v_rg*area_sub(i)/1000.0/dt/3600.0				
+		v_eg=(V_PET-V_EI-V_ED-V_ES)*v_gt/G_Max
+		v_gt=v_gt+V_Perco-v_rg-v_eg
+
+
+!****************************************************************************
+!PRINT*, 'Water balance'
+		v_ss=Max(0.0, v_ss+V_Infil-V_ES-V_Perco-V_RI)
+		rain(j)=rain(j)+V_Rain*WEIGHT(i)
+		if (K_SNOW>=0.0) THEN
+			temp(j)=temp(j)+T_SUB*WEIGHT(i)
+		ENDIF
+		interc(j)=interc(j)+V_Interc*WEIGHT(i)
+		ss(j)=ss(j)+v_ss*WEIGHT(i)
+		infil(j)=infil(j)+V_Infil*WEIGHT(i)
+		et(j)=et(j)+(V_EI+V_ED+V_ES+v_eg)*WEIGHT(i)
+		perco(j)=perco(j)+V_Perco*WEIGHT(i)
+		rs(j)=rs(j)+V_RS*WEIGHT(i)
+		ri(j)=ri(j)+V_RI*WEIGHT(i)
+		rg(j)=rg(j)+v_rg*WEIGHT(i)
+		gt(j)=gt(j)+v_gt*WEIGHT(i)		
+
+
+!****************************************************************************
+!PRINT*, 'flow routing'
+		if (V_RS>0.0) THEN			!surface runoff
+			do k=uh_min(i),uh_max(i)
+				nt=k+j+1			!time step 
+				if (nt>nr) THEN
+					goto 160
+				ENDIF
+				qs_sub(nt)=qs_sub(nt)+V_RS/1000.0*uh(i,k)*area_sub(i)/dt/3600.0
+			ENDDO
+		ENDIF
+
+160				if (V_RI>0.0) THEN			!interflow
+			do k=uh_min(i),uh_max(i)
+				nt=k+j+1			!time step 
+				if (nt>nr) THEN
+					goto 165
+				ENDIF
+				qi_sub(nt)=qi_sub(nt)+V_RI/1000.0*uh(i,k)*area_sub(i)/dt/3600.0
+			ENDDO
+		ENDIF	
+
+165				do k=uhr_min(i),uhr_max(i)	!groundwater flow
+			nt=k+j	
+			if (nt>nr) THEN
+				goto 170
+			ENDIF
+			qg_sub(nt)=qg_sub(nt)+v_qg*uh_river(i,k)
+		ENDDO
+
+170				if (NQ_SUB>0) THEN						
+			if (NQ_SUB>0) THEN		!give output of subWatershed flow 						
+				do m=1,NQ_SUB
+					if (i==no_sub(m)) THEN
+						Q_SUB(m,j)=qs_sub(j)+qi_sub(j)+v_qg
+					ENDIF
+				ENDDO
+			ENDIF
+
+			do k=uhr_min(i),uhr_max(i)	!river damping
+			nt=k+j								
+				if (nt>nr) THEN
+					goto 180
+				ENDIF
+			qsr_sub(nt)=qsr_sub(nt)+qs_sub(j)*uh_river(i,k)
+			qir_sub(nt)=qir_sub(nt)+qi_sub(j)*uh_river(i,k)
+			ENDDO
+180				ENDIF
+
+		if (lchoice==1) THEN			!summation of qs, qi, qg
+			qs(j)=qs(j)+qs_sub(j)
+			qi(j)=qi(j)+qi_sub(j)
+			qg(j)=qg(j)+qg_sub(j)
+		ELSE
+			qs(j)=qs(j)+qsr_sub(j)
+			qi(j)=qi(j)+qir_sub(j)
+			qg(j)=qg(j)+qg_sub(j)
+		ENDIF
+	ENDDO
+ENDDO
+
+!****************************************************************************
+!PRINT*, 'Model output preparation', TIME
+	
+DO i=1,nr
+	IF (K_SNOW>=0.0) THEN
+		WRITE(70,190) year(i),month(i),day(i),hour(i),rain(i),qs(i), &
+			qi(i),qg(i),qs(i)+qi(i)+qg(i),temp(i)
+		WRITE(60,200) year(i),month(i),day(i),hour(i),rain(i),interc(i),ss(i),infil(i), &
+		et(i),perco(i),rs(i),ri(i),rg(i),rs(i)+ri(i)+rg(i),gt(i),temp(i)
+	ELSE
+		WRITE(70,190) year(i),month(i),day(i),hour(i),rain(i),qs(i), &
+			qi(i),qg(i),qs(i)+qi(i)+qg(i)
+		WRITE(60,200) year(i),month(i),day(i),hour(i),rain(i),interc(i),ss(i),infil(i),et(i),perco(i), &
+		rs(i),ri(i),rg(i),rs(i)+ri(i)+rg(i),gt(i)
+	ENDIF
+ENDDO
+
+190     FORMAT (i4,x,i2,x,i2,x,i2,x,f7.2,x,f11.3,x,f11.3,x,f8.3,x,f11.4,x,f7.2)
+200     FORMAT (i4,x,i2,x,i2,x,i2,x,f7.2,x,f10.3,x,f13.2,x,f12.3,x,f11.3,x,f11.3,x,f12.3,x,f11.3,x,f11.3,x,f11.3,x,f10.2,x,f7.2)
+
+CLOSE (6)
+CLOSE (7)
+
+if (NQ_SUB>0) THEN
+WRITE(8,230) (no_sub(i),i=1,NQ_SUB)
+do i=1,nr
+	Q_tot = qs(i)+qi(i)+qg(i)
+	WRITE(8,250) year(i),month(i),day(i),hour(i),(Q_SUB(j,i),j=1,NQ_SUB), Q_tot
+ENDDO
+CLOSE (8)
+	ENDIF
+230	FORMAT("YYYY MM DD HH",*(i12), "      TotalFlow(at basin outlet in m3/s)")
+250	FORMAT(i4,x,i2,x,i2,x,i2,3x,*(f12.4))		
+
+CALL CPU_TIME(finish)
+
+RunTime= finish-start
+
+If (RunTime<60.001) THEN	
+	WRITE(*, 10001) RunTime
+ELSEIF (RunTime>60.001 .and. RunTime<3600.01) THEN
+	WRITE(*, 10002) RunTime/60.0
+ELSE
+	WRITE(*, 10003) RunTime/3600.0
+ENDIF
+10001	FORMAT('Run-time was ', F4.1," seconds.")
+10002	FORMAT('Run-time was ', F5.2," minutes.")
+10003	FORMAT('Run-time was ', F10.2," hours.")
+PRINT*
+PRINT*
+
+PRINT*, CHAR(7)
+PRINT*, CHAR(7)
+
+RETURN
+END
+
+!========================================================================!
+FUNCTION CAPACITY_I(nd0,c_max,c_min)
+	PARAMETER (pi=3.1415926535897932384626433832795)
+	HELP0=(1.0+SIN(2.0*pi*(nd0-87.0)/365.0))**1.35
+	CAPACITY_I=c_min+(c_max-c_min)*help0/2.55
+END FUNCTION
+!========================================================================!
+

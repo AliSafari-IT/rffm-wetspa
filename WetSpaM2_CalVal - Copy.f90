@@ -1,0 +1,1404 @@
+                          Program WetSpa_M2_PEST
+!------------------------------------------------------------------------------------------
+Implicit None
+!------------------------------------------------------------------------------------------
+integer				:: i,j,m,n
+integer :: n1,n2,n3,n4,n5,n6,ne,nt,np,nn,nq_sub,nr,nsize,nu,ntt,&
+nsubs,ModelCalls_nr
+integer				:: Len_CWD,Len_WetSpa,nRPT,nCell,ncols,nrows
+integer				:: start_time,end_time,current_time
+integer				:: Exit_S=0
+integer				:: CMD_S=0
+integer, parameter	:: lchoice=1
+integer*8			:: Ldate,Ldate1_Cal,Ldate2_Cal, Ldate1_Val,&
+Ldate2_Val	! start and end of calibration and validation periods
+
+real				:: T1, T2
+
+character(8)  			:: date,Time_call,Time_call_end
+character(10) 			:: time,Date_call,Date_call_end
+character(len=512) 		:: CWD,WetSpa_WrkDir,WatershedName
+character(len=512) 		:: message=""
+character(LEN=77) 		:: help_1, help_2			!help variables
+character(LEN=13) 		:: HELP1(6), HELP2(6), HELP	!HELP variables
+character(LEN=4) 		:: MCalls_txt
+
+logical 				:: simperiod_exist
+!------------------------------------------------------------------------------------------
+call CPU_TIME (T1)
+Call System_Clock (start_time)
+call GETCWD(CWD)
+Len_CWD=Len(Trim(CWD))
+Len_WetSpa=Len_CWD-13
+WetSpa_WrkDir=CWD(1:Len_WetSpa)
+nRPT=78
+
+write (*,*) 	
+write (*,*) 	
+write (*,*) 	
+print*, Repeat(char(219), 78)
+print*
+print*, '              WetSpa Model 2 simulation on grid scale'
+print*, ' '
+print*, '     Calculates outflow at basin outlet  (Cells --->Basin Outlet)'
+print *
+print *, Repeat(char(219), 78)
+write (*,*) 	
+write (*,*) 	
+
+open (1,FILE='..\..\arcview\ascii\watershed.asc',STATUS='old')
+read (1,*) help, ncols			!number of columns
+read (1,*) help, nrows			!number of rows
+do i=1,2
+	read (1,*) help
+enddo
+read (1,*) help, nsize		!cell size
+close (1)
+!ncols=200
+!nrows=200
+inquire (file=Trim(WetSpa_WrkDir)//'\Model\Input\Simulation_Periods.txt',&
+exist=simperiod_exist)
+if (simperiod_exist) THEN
+	open(10, file=Trim(WetSpa_WrkDir)//'\Model\Input\Simulation_Periods.txt',&
+	status='old',action='read')
+		read (10,*) help,WatershedName
+		read (10,*)
+		read (10,*)
+		read (10,*) help,Ldate1_Cal,help,Ldate2_Cal
+		read (10,*)
+		read (10,*) help,Ldate1_Val,help,Ldate2_Val
+	close (10)
+else
+	write(*,*) "What is the catchment name: (use '_' instead of space between words)"
+	write(*,*) " ?"
+	read(*,'(a)')  WatershedName
+	open(10, file=Trim(WetSpa_WrkDir)//'\Model\Input\Simulation_Periods.txt',&
+	STATUS='new',Action='write')
+	write(10,'(2A)') "Catchment: ",WatershedName
+	write (10,'(A)') "******************** WetSpa Simulation Periods *********************"
+	write (10,'(A)') "1. Calibration period (Time Format: YYYYMMDDHH):"
+	write (*,'(A)') "******************** WetSpa Simulation Periods *********************"
+	write (*,'(A)') "With this format YYYYMMDDHH, enter the start of the calibration period:"
+	read(*,'(i10)')  Ldate1_Cal
+	write (*,'(A)') "With the same format, enter the end time of the calibration period:"
+	read(*,'(i10)')  Ldate2_Cal
+	write (*,'(A)') "For the validation period, enter the start time:"
+	read(*,'(i10)')  Ldate1_Val
+	write (*,'(A)') "And the end time of the validation period:"
+	read(*,'(i10)')  Ldate2_Val
+	write (10,'(A,i10,A,i10)') "From: ", Ldate1_Cal,"	To: ",Ldate2_Cal
+	write (10,'(A)') "2. Validation period (Time Format: YYYYMMDDHH):"
+	write (10,'(A,i10,A,i10)') "From: ", Ldate1_Val,"	To: ",Ldate2_Val
+	write (10,'(A)') "********************************************************************"
+	close (10)
+endif
+
+ call header(nrows,ncols,nsubs,ncell,np,ne,ntt,nr,nu,nq_sub,n1,n2,n3,&
+ n4,n5,WetSpa_WrkDir,WatershedName)	
+if (nsubs>nn) then
+	nn=nsubs
+endif
+n6=max(n1,n2,n3,n4,n5)
+ call fullmodel(nsubs,ncols,nrows,nsize,ncell,nr,nu,np,ne,ntt,nq_sub,&
+ lchoice,n1,n2,n3,n4,n5,n6,start_time,ModelCalls_nr,WetSpa_WrkDir,WatershedName)
+100	continue
+print *
+print *
+print *
+print *, 'WetSpa distributed model simulations terminated successfully!'
+call CPU_TIME(T2)
+if ((T2-T1)<60.001) THEN	
+	write(*, 10001) (T2-T1)
+ELSEIF ((T2-T1)>60.001 .and. (T2-T1)<3600.01) THEN
+	write(*, 10002) (T2-T1)/60.0
+ELSE
+	write(*, 10003) (T2-T1)/3600.0
+ENDIF
+10001	FORMAT('    Run-time:', F4.1," seconds.")
+10002	FORMAT('    Run-time:', F5.2," minutes.")
+10003	FORMAT('    Run-time:', F10.2," hours.")
+
+Call Execute_Command_Line("CalVal_Evalu.exe",Exitstat=Exit_S, CMDSTAT=CMD_S,CMDMSG=Message)
+	If (CMD_S .NE. 0) THEN
+		Print*,"Exitstat=",Exit_S
+		Print*,"CMDSTAT=",CMD_S
+		Print*,"CMDMSG=",Trim(Message)
+		
+		If (CMD_S .EQ. -1) THEN
+			Print*, "Command-line execution is not supported on this system!"
+			Stop 1 
+		ENDIF
+		Print*, Message
+		Stop 2 
+	ENDIF
+	IF (Exit_S .NE. 0) THEN
+		If (Exit_S .EQ. -1) THEN
+			Print*, "Asynchronous execution is not supported!"
+		ENDIF
+		Stop 3 
+	ENDIF
+ Call ModelRunTime(T1,T2,WetSpa_WrkDir,ModelCalls_nr,Date_call,Time_call,start_time)
+print *, Repeat(CHAR(219), 78)
+print*
+Print*, "Now copying files in the background..."
+print*
+print *, Repeat(CHAR(220), 78)
+Write(MCalls_txt,'(I4.4)') ModelCalls_nr
+print*,ModelCalls_nr,MCalls_txt
+Call System('Copy ..\..\Model\Output\Evaluation_CAL_Ransberg.txt ..\..\Model\PEST14\VMM_Catchments\Ransberg\Model2\Daily\Final\Evaluation_CAL_Ransberg_'//MCalls_txt//'.txt')
+Call System("Copy ..\..\Model\Output\Evaluation_VAL_Ransberg.txt ..\..\Model\PEST14\VMM_Catchments\Ransberg\Model2\Daily\Final\Evaluation_VAL_Ransberg_"//MCalls_txt//".txt")
+Call System("Copy ..\..\Model\Output\Q_tot.txt ..\..\Model\PEST14\VMM_Catchments\Ransberg\Model2\Daily\Final\Q_tot_"//MCalls_txt//".txt")
+Call System("Copy ..\..\Model\Output\Balance.txt ..\..\Model\PEST14\VMM_Catchments\Ransberg\Model2\Daily\Final\Balance_"//MCalls_txt//".txt")
+
+
+print*
+print*, CHAR(7)
+print *
+
+End program
+!------------------------------------------------------------------------------------------
+!------------------------- S U B R O U T I N E   H E A D E R ------------------------------
+!------------------------------------------------------------------------------------------
+subroutine header(nrows,ncols,nsubs,ncell,np,ne,ntt,nr,nu,nq_sub,n1,n2&
+,n3,n4,n5,WetSpa_WrkDir,WatershedName)
+!------------------------------------------------------------------------------------------
+Implicit None
+!------------------------------------------------------------------------------------------
+integer				:: i,j,m,n
+integer :: n1,n2,n3,n4,n5,n6,ne,nt,np,nn,nq_sub,nr,nsize,nu,ntt,&
+nsubs,ModelCalls_nr,max_uh
+integer				:: Len_CWD,Len_WetSpa,nRPT,nCell,ncols,nrows
+!		read characteristic values
+integer 			:: no1(nrows,ncols),no2(nrows,ncols),no3(nrows,ncols),no4(5),no5(nrows,ncols)
+real				:: 	k_snow
+character(len=512) 	:: CWD,WetSpa_WrkDir,WatershedName
+character(LEN=15) 	:: help
+!------------------------------------------------------------------------------------------
+!------------------------------------------------------------------------------------------
+!------------------------------------------------------------------------------------------
+open (1,FILE='..\..\arcview\ascii\watershed.asc',STATUS='old')
+open (2,FILE='..\..\arcview\ascii\thiessen_p.asc',STATUS='old')
+open (3,FILE='..\..\arcview\ascii\thiessen_e.asc',STATUS='old')
+do i=1,6
+		do j=1,3
+			read (j,*) help
+		enddo
+enddo
+nsubs=0												!number of subcatchment
+np=0												!number of rainfall stations
+ne=0												!number of evaporation stations
+do i=1,nrows
+read (1,*) (no1(i,j),j=1,ncols)
+read (2,*) (no2(i,j),j=1,ncols)
+read (3,*) (no3(i,j),j=1,ncols)
+    do j=1,ncols
+	nsubs=MAX(nsubs,no1(i,j))
+	np=MAX(np,no2(i,j))
+	ne=MAX(ne,no3(i,j))
+    enddo
+enddo
+close (1)
+close (2)
+close (3)
+
+open (1,FILE='..\..\model\input\p.txt',STATUS='old')
+nr=0												!length of rainfall series	
+do
+	read (1,*,end=50) 
+	nr=nr+1
+enddo
+50	nr=nr-1
+close (1)
+
+open (1, FILE='..\..\model\output\uh_cell_h.txt',STATUS='old')
+nu=0												!maximum length of IUH
+ncell=0												!number of cells
+do
+	read (1,*,end=70) help,max_uh
+	nu=max(nu,max_uh)
+	ncell=ncell+1
+enddo
+70	close (1)
+
+open (1,FILE='..\..\model\input\input.txt',STATUS='old')
+read (1,*) help
+read (1,*) help								
+read (1,*) help
+read (1,*) help,help,help,help,help,help,help,k_snow
+read (1,*) help, nq_sub						
+
+if (k_snow>=0.0) then
+	open (4,FILE='..\..\arcview\ascii\thiessen_t.asc',STATUS='old')
+	do i=1,6
+		read (4,*)
+	enddo
+	ntt=0
+	do i=1,nrows
+		read (4,*) (no5(i,j),j=1,ncols)
+		do j=1,ncols
+			ntt=MAX(ntt,no5(i,j))
+		enddo
+	enddo
+	close (4)
+else
+	ntt=0
+endif
+if (nq_sub>0) then
+	read (1,*)
+endif
+do i=1,5
+	read (1,*) help
+	read (1,*) no4(i)
+	if (no4(i)>0) then
+		do j=1,no4(i)
+			read (1,*) help
+		enddo
+	endif
+enddo
+n1=no4(1)+1
+n2=no4(2)+1
+n3=no4(3)+1
+n4=no4(4)+1
+n5=no4(5)+1
+CLOSE (1)
+
+RETURN
+END
+!------------------------------------------------------------------------------------
+!------------------------- S U B R O U T I N E   F U L L  M O D E L -------------------------------------
+!------------------------------------------------------------------------------------
+SUBROUTINE fullmodel(nsubs,ncols,nrows,nsize,ncell,nr,nu,np,ne,ntt,&
+nq_sub,lchoice,n1,n2,n3,n4,n5,n6,start_time,ModelCalls_nr,&
+WetSpa_WrkDir,WatershedName)
+Implicit None
+Integer:: nsubs,ncols,nrows,nsize,ncell,nr,nu,np,ne,ntt,nq_sub
+Integer:: lchoice,n1,n2,n3,n4,n5,n6,nd0,nriver,nt,nunit,nxx,ny
+!       fully distributed model on grid scale
+real :: ki,kg			!interflow scaling facter and baseflow recession coefficient
+real :: k_ss,k_ep		!intial soil moisture vs field capacity and plant coefficient
+real :: g0,g_max		!initial and maximum groundwater storage
+real :: k_imp,kc,cg				!impervious percentage for urban areas
+real :: k_imp_cell(nrows,ncols)	!impervious percentage for an urban cell
+real :: k_snow,k_rain						!temperature and rainfall coefficient for snow melt
+real :: k_run								!rainfall intensity adjusting coefficient for runoff coefficient	 
+real :: p_max								!maximum rainfall intensity used for calculating runoff coefficient
+real :: T0									!temperature shreshold for calculating snowmelt
+real :: p(np,nr),pet(ne,nr),t(ntt,nr)								!rainfall and potential evapotranspiration
+real :: elevation(nrows,ncols),eleva_t(ntt)				!cell elevation and elevation of temperature stations
+real :: eleva_p(np),eleva_e(ne)			  			!elevation of precipitation and PET stations
+real :: runoff_co(nrows,ncols),slope(nrows,ncols)		!potential runoff coefficient and slope
+real :: conductivity(nrows,ncols),porosity(nrows,ncols)	!conductivity and porasity
+real :: fieldcap(nrows,ncols),poreindex(nrows,ncols)	!field capacity and pore distribution index
+real :: wilting(nrows,ncols),residual(nrows,ncols)		!wilting point and residual moisture
+real :: interc_max(nrows,ncols),interc_min(nrows,ncols)	!maximum and minimum interception capacity
+real :: depression(nrows,ncols),rootdepth(nrows,ncols)	!depression capacity and root depth
+real :: s_int(nrows,ncols),s_dep(nrows,ncols)			!interception and depression storage
+real :: uh(ncell,0:nu),uh_river(nsubs,0:nu)				!IUH of grid cell and river
+real :: qs_cell(0:nr),qi_cell(0:nr)				!cell overland flow, interflow 
+real :: qs(0:nr),qi(0:nr),qg(0:nr)				!overland flow, interflow and groundwater flow
+real :: sm(0:nrows,ncols),v_eg(nsubs)			!soil moisture and GW evapotranspiration
+real :: et(0:nrows,ncols),kg_sub(nsubs),slope_sub(nsubs)		!evapotranspiration	and subwatershed kg, slope
+real :: rain_h(0:nr),interc_h(0:nr),temp(0:nr)	!watershed average rainfall, interception and temperature
+real :: sm_h(0:nr),infil_h(0:nr)				!watershed soil moisture and infiltration
+real :: et_h(0:nr),perco_h(0:nr)				!watershed evapotranspiration and percolation
+real :: rs_h(0:nr),ri_h(0:nr)					!watershed surface runoff and interflow
+real :: rg_h(0:nr),gt_h(0:nr),qg_s(0:nr,nsubs)	!watershed groundwater flow and storage
+real :: snow(nrows,ncols)					!snow storage
+real :: perco_s(0:nr,nsubs),gt_s(0:nr,nsubs)	!subwatershed percolation and storage
+real :: qs_s(0:nr,nsubs),qi_s(0:nr,nsubs)		!subwatershed qs and qi
+real :: pet_s(0:nr,nsubs),et_s(0:nr,nsubs)		!potential and actual subwatershed evapotranspiration
+real :: out_rs(n1,nrows,ncols),out_ri(n2,nrows,ncols),out_rg(n3,nrows,ncols)
+real :: out_sm(n4,nrows,ncols),out_et(n5,nrows,ncols)
+real :: lapse_rate(3,12),progress,T1,T2,T3,T4,TimeLeft,GWS_Exp
+real :: Rate,Total_RunT,help0,area
+real :: c_max, c_min,cap_i,cp,dt,s_dep1,slope_tot,t_cell,temp1,temp2
+real :: v_crain,v_depre,v_ed,v_egmin,v_ei,v_es,v_infil,v_interc,v_netp,v_perco
+real :: v_pet,v_rain,v_rg,v_ri,v_rs,v_run,v_sm
+integer :: i,j,k,m,n
+integer :: shed(nrows,ncols)				!subwatersheds 
+integer :: cell_sub(nsubs)					!subwatershed cell account
+integer :: no_sub(nsubs)					!number of subwatersheds for discharge output
+integer :: uh_max(ncell),uh_min(ncell)		!start and end time of IUH
+integer :: uhr_max(ncell),uhr_min(ncell)	!start and end time of IUH river
+integer :: thiessen_p(nrows,ncols),thiessen_e(nrows,ncols),thiessen_t(nrows,ncols)
+integer :: year(nr),month(nr),day(nr),hour(nr),mon(12),nd(nr)
+integer :: output(5,n6,8),tt(5,n6,2),tt0,nsp(5),nsm(n4)		!numbers and time for spatial output	
+integer :: mmm,TimeJump,runtime,chunks
+integer	:: start_time,end_time,current_time
+integer	:: Cr	! system_clock count rate
+integer	:: Cm	! system_clock count max
+real	:: Partial_Days,Partial_Hours,Partial_Minutes,Partial_Seconds,Q_Obs,Q_tot,hour_quarter(nr)
+double precision,parameter :: pi=3.14159265359
+integer	:: Current_Days,Current_Hours,Current_Minutes,Current_Seconds
+integer :: ModelCalls_nr,TimePassed
+integer	:: Len_CWD,Len_WetSpa,nRPT
+character(len=512) 	:: CWD,WetSpa_WrkDir
+character(len=512) 	:: Q_File
+character(LEN=13) :: HELP1(6),HELP2(6),HELP	!HELP variables
+character (LEN=10) :: HELP3,nCopy
+character(len=*), PARAMETER :: fmt_huge='999999'
+character(len=10), ALLOCATABLE 	:: WGParName(:) 	!WetSpa Global Parameter names 
+double precision, allocatable	:: WetSpaGParVal(:)	!WetSpa Global Parameter Values 
+character (len=82)			 	:: WatershedName,Model_Execuables
+character(8)		:: DATE,Date_Value
+character(6)		:: TIME
+character(5)		:: ZONE
+character(4)		:: CHARACTER_Year,Units
+character(2)		:: CHARACTER_Month,CHARACTER_Day,DD,HH,MM,SS
+character(11)		::Elapsed_time
+Real:: AA1,AA2,AA3,AA4,AA5,AA6,AA7,AA8,AA9,AA10
+logical :: exist,IsThere,Q_exist
+character name1(9)*1,name2(31)*2			!file names for spatial output
+
+data (name1(i),i=1,9) /"1","2","3","4","5","6","7","8","9"/
+data (name2(i),i=10,31) /"10","11","12","13","14","15",&
+"16","17","18","19","20","21","22","23","24","25","26",&
+"27","28","29","30","31"/
+data (mon(i),i=1,12) /31,28,31,30,31,30,31,31,30,31,30,31/
+! \\ =========== Fully Distributed Model on Grid Scale =========== //
+!========================================================================!
+!------------------------------------------------------------------------------------
+!------------------------------------------------------------------------------------
+!------------------------------------------------------------------------------------
+call GETCWD(CWD)
+Len_CWD=Len(Trim(CWD))
+Len_WetSpa=Len_CWD-13
+WetSpa_WrkDir=CWD(1:Len_WetSpa)
+nRPT=78
+!----------------------------------- Initialization ----------------------------------
+do i=1,nsubs
+	cell_sub(i)=0.0
+	slope_sub(i)=0.0
+	kg_sub(i)=0.0
+	v_eg(i)=0.0
+enddo
+slope_tot=0.0
+k_imp=1.0
+
+do i=0,nr
+	rain_h(i)=0.0
+	temp(i)=0.0
+	interc_h(i)=0.0
+	infil_h(i)=0.0
+	et_h(i)=0.0 
+	perco_h(i)=0.0
+	rs_h(i)=0.0
+	ri_h(i)=0.0
+	rg_h(i)=0.0
+	gt_h(i)=0.0
+	qs(i)=0.0
+	qi(i)=0.0
+	qg(i)=0.0
+	sm_h(i)=0.0
+	do j=1,nsubs
+		perco_s(i,j)=0.0
+		pet_s(i,j)=0.0
+		et_s(i,j)=0.0
+		qs_s(i,j)=0.0
+		qi_s(i,j)=0.0
+		gt_s(i,j)=0.0
+		qg_s(i,j)=0.0
+	enddo
+enddo
+
+select case (nrows)
+	case (1:100)
+		TimeJump=5
+	case (101:150)
+		TimeJump=6
+	case (151:250)
+		TimeJump=8
+	case (251:400)
+		TimeJump=12
+	case (401:550)
+		TimeJump=20
+	case (551:750)
+		TimeJump=25
+	case (751:1000)
+		TimeJump=30
+	case (1001:1500)
+		TimeJump=40
+	case (1501:2000)
+		TimeJump=50
+	case (2001:3000)
+		TimeJump=75
+	case default
+		TimeJump=100
+end select
+!------------------------------------------------------------------------------------
+
+! area of a grid cell 
+AREA=REAL(nsize*nsize)
+
+
+
+
+call ModelCalls(ModelCalls_nr,WetSpa_WrkDir)
+! write(string, fmt) number
+write(nCopy,'(i10)') nq_sub	! Converting number of specific sub-catchments to a character string, nCopy!
+
+! Call Execute_Command_Line ("CLS")
+OPEN (10, FILE=Trim(WetSpa_WrkDir)//'\Model\Input\Simulation_Periods.txt',STATUS='old')
+	READ (10,*) HELP,WatershedName
+CLOSE (10)
+! input global parameters 
+open (1,FILE='..\..\model\input\input.txt',STATUS='old')
+read (1,*) help
+read (1,*) dt											!time interval
+read (1,*) help
+read (1,*) ki,kg,k_ss,k_ep,g0,g_max,T0,k_snow,k_rain,k_run,p_max,GWS_Exp	!global parameters
+read (1,*) help,nq_sub	
+if (nq_sub>0) then
+	read (1,*) (no_sub(i),i=1,nq_sub)
+endif
+!		input the date and hours for spatial output
+do i=1,5
+	read (1,*) help
+	read (1,*) nsp(i)
+	if (nsp(i)>0) then
+		do j=1,nsp(i)
+			read (1,*) (output(i,j,k), k=1,8)
+			tt(i,j,1)=output(i,j,1)*1000000+output(i,j,2)*10000+output(i,j,3)*100+output(i,j,4)
+			tt(i,j,2)=output(i,j,5)*1000000+output(i,j,6)*10000+output(i,j,7)*100+output(i,j,8)
+		enddo
+	endif
+enddo
+close (1)
+!	input spatial parameters
+open (10,FILE='..\..\arcview\ascii\runoff_co.asc',STATUS="old",action="read")
+open (20,FILE='..\..\arcview\ascii\fieldcap.asc',STATUS="old",action="read")
+open (30,FILE='..\..\arcview\ascii\porosity.asc',STATUS="old",action="read")
+open (40,FILE='..\..\arcview\ascii\conductivity.asc',STATUS="old",action="read")
+open (50,FILE='..\..\arcview\ascii\poreindex.asc',STATUS="old",action="read")
+open (60,FILE='..\..\arcview\ascii\depression.asc',STATUS="old",action="read")
+open (70,FILE='..\..\arcview\ascii\interc_max.asc',STATUS="old",action="read")
+open (80,FILE='..\..\arcview\ascii\interc_min.asc',STATUS="old",action="read")
+open (90,FILE='..\..\arcview\ascii\residual.asc',STATUS="old",action="read")
+open (100,FILE='..\..\arcview\ascii\rootdepth.asc',STATUS="old",action="read")
+open (110,FILE='..\..\arcview\ascii\slope.asc',STATUS="old",action="read")
+open (120,FILE='..\..\arcview\ascii\wiltingpoint.asc',STATUS="old",action="read")
+open (130,FILE='..\..\arcview\ascii\thiessen_p.asc',STATUS="old",action="read")
+open (140,FILE='..\..\arcview\ascii\thiessen_e.asc',STATUS="old",action="read")
+open (150,FILE='..\..\arcview\ascii\watershed.asc',STATUS="old",action="read")
+open (160,FILE='..\..\arcview\ascii\elevation.asc',STATUS="old",action="read")
+
+do i=10,160,10
+    do j=1,6
+    	read (i,*) help1(j), help2(j)
+    enddo
+enddo
+write (*,*) 	
+print *
+print*, ' Loading input spatial parameters ...'
+print*, ' '
+write (*,*) "ASCII file's number of columns:", ncols
+write (*,*) "ASCII file's number of rows:", nrows
+write (*,*) "Number of grid cells within the catchment:", ncell
+write (*,*) 	
+write (*,*) 	
+mmm=0
+chunks=0
+do m=1,nrows
+	if (m>mmm) then
+		mmm=mmm+TimeJump
+		chunks=chunks+1
+	endif
+enddo
+Print*, " Test   2"
+
+print*, ' '
+write (*,'(28x,a)') "% Progress      NRows"
+write (*,'(26x,a)') Repeat(char(219), 28)
+mmm=max(TimeJump,30)
+runtime=0
+do i=1,nrows
+	if (i>mmm) then
+		mmm=mmm+TimeJump
+		runtime=runtime+1
+		progress=(real(runtime)/real(chunks))*100.0
+		write(*,'(26x,a1,2x,i6,4x,a1,3x,i6,4x,a1)') Char(219),int(progress),Char(219),i,Char(219)
+	endif
+	read (10,*) (runoff_co(i,j),j=1,ncols)
+	read (20,*) (fieldcap(i,j),j=1,ncols)
+	read (30,*) (porosity(i,j),j=1,ncols)
+	read (40,*) (conductivity(i,j),j=1,ncols)
+	read (50,*) (poreindex(i,j),j=1,ncols)
+	read (60,*) (depression(i,j),j=1,ncols)
+	read (70,*) (interc_max(i,j),j=1,ncols)
+	read (80,*) (interc_min(i,j),j=1,ncols)
+	read (90,*) (residual(i,j),j=1,ncols)
+	read (100,*) (rootdepth(i,j),j=1,ncols)
+	read (110,*) (slope(i,j),j=1,ncols)
+	read (120,*) (wilting(i,j),j=1,ncols)
+	read (130,*) (thiessen_p(i,j),j=1,ncols)
+	read (140,*) (thiessen_e(i,j),j=1,ncols)
+	read (150,*) (shed(i,j),j=1,ncols)
+	read (160,*) (elevation(i,j),j=1,ncols)
+	 do j=1,ncols
+		if (runoff_co(i,j)>0.0 .and. depression(i,j)<0.1) then
+			k_imp=min(k_imp, runoff_co(i,j))
+			kc=conductivity(i,j)
+		endif
+		if (shed(i,j)>0 .and. rootdepth(i,j)>0 .and.runoff_co(i,j)>0) then
+			fieldcap(i,j)=fieldcap(i,j)*rootdepth(i,j)*1000.0
+			porosity(i,j)=porosity(i,j)*rootdepth(i,j)*1000.0
+			wilting(i,j)=wilting(i,j)*rootdepth(i,j)*1000.0
+			residual(i,j)=residual(i,j)*rootdepth(i,j)*1000.0
+			conductivity(i,j)=conductivity(i,j)*dt
+			slope(i,j)=slope(i,j)/100.0
+			slope_tot=slope_tot+slope(i,j)
+			slope_sub(shed(i,j))=slope_sub(shed(i,j))+slope(i,j)
+			cell_sub(shed(i,j))=cell_sub(shed(i,j))+1			!subwatershed cell account
+		endif
+	enddo
+enddo
+write (*,'(26x,a)') Repeat(char(219), 28)
+write (*,*) 	
+write (*,*)
+write (*,*) Repeat(char(220), 78)
+write (*,*)
+write (*,*)
+write (*,*) " WetSpa Model 2 for calculating outflow at basin outlet on grid scale ..."
+write (*,*)
+do k = 1,9
+	write (*,*) Repeat(char(219), k)
+enddo
+write (*,'(1x,a,10x,a)') Repeat(char(219), 10), " WetSpa Model 2 simulation begins..."
+do k = 10,1,-1
+	write (*,*) Repeat(char(219), k)
+enddo
+write (*,*)
+write (*,*)
+slope_tot=slope_tot/ncell
+do k=1,nsubs
+	slope_sub(k)=slope_sub(k)/cell_sub(k)
+	write (*,*)  slope_sub(k),char(219),cell_sub(k)
+enddo
+Print*, " Test   2.1: Open file Test"
+	Write(Units, '(i4.4)') ModelCalls_nr
+
+k=10000
+	open(k, file='Test_'//Units//'.txt', action="write")
+write (k, *) "	  i	      j	      cg	runoff_co(i,j)	k_imp_cell(i,j)		k_imp"
+do i=1,nrows
+	 do j=1,ncols
+		kc=conductivity(i,j)/dt
+		if (kc>100.0) then
+			cg=0.14
+		else if (kc>50.0) then
+			cg=0.18
+		else if (kc>20.0) then
+			cg=0.21
+		else if (kc>10.0) then
+			cg=0.24
+		else if (kc>5.0) then
+			cg=0.28
+		else if (kc>4.0) then
+			cg=0.31
+		else if (kc>3.0) then
+			cg=0.34
+		else if (kc>2.0) then
+			cg=0.38
+		else if (kc>1.3) then
+			cg=0.41
+		else if (kc>1.0) then
+			cg=0.44
+		else if (kc>0.5) then
+			cg=0.48
+		else
+			cg=0.51
+		endif		
+		k_imp_cell(i,j)=int((runoff_co(i,j)-cg)/(1.0-cg)*100)/100.0
+		If (k_imp_cell(i,j)<0.0) k_imp_cell(i,j)=0.0
+		If (shed(i,j)==1) write (k, *) i, j, cg, runoff_co(i,j),k_imp_cell(i,j),int((k_imp-cg)/(1.0-cg)*100)/100.0	
+	enddo
+enddo
+close (k)
+
+Print*, " Test   2.2"
+
+
+
+if (k_snow>=0.0) then
+	open (170,FILE='..\..\arcview\ascii\thiessen_t.asc',STATUS='old')
+	do i=1,6
+		read (170,*) help
+	enddo
+
+	do i=1,nrows
+		read (170,*) (thiessen_t(i,j),j=1,ncols)
+	enddo
+	close (170)
+endif
+do i=10,160,10
+	close (i)
+enddo
+
+!	input IUH
+if (lchoice==1) then
+	open (3, FILE='..\..\model\output\uh_cell_h.txt',STATUS='old')
+else
+	open (3, FILE='..\..\model\output\uh_cell_s.txt',STATUS='old')
+	if (nq_sub>0) then
+		open (8,FILE='..\..\model\output\q_sub.txt')
+		write(8,80) (no_sub(i),i=1,nq_sub)
+	endif
+80	format("    year   month      day     hour",100000i9)
+endif
+do i=1,ncell
+	read (3,*) uh_min(i),uh_max(i),(uh(i,j),j=uh_min(i),uh_max(i))
+	enddo
+ close (3)
+open (4, FILE='..\..\model\output\uh_river.txt',STATUS='old')
+do i=1,nsubs
+	read (4,*) uhr_min(i),uhr_max(i),(uh_river(i,j),j=uhr_min(i),uhr_max(i))
+enddo
+ close (4)
+!	input rainfall and potential evapotranspiration data
+open (1,FILE='..\..\model\input\p.txt',STATUS='old')
+open (2,FILE='..\..\model\input\pet.txt',STATUS='old')
+read (1,*) 
+read (2,*)
+if (k_snow >= 0.0) then
+	open (3,FILE='..\..\model\input\t.txt',STATUS='old')
+	read (3,*)
+endif
+do i=1,nr
+	read (1,*) year(i),month(i),day(i),hour(i),(p(j,i),j=1,np)
+	read (2,*) help,help,help,help,(pet(j,i),j=1,ne)
+	if (k_snow>=0.0) then
+		read (3,*) help,help,help,help,(t(j,i), j=1,ntt)
+	endif
+
+!		calculate the date of the year
+	if (i>1 .and. year(i)==year(i-1)) then
+		GOTO 110
+	endif
+	nxx=1900
+	do ny=1900,year(i)
+		if (ny==nxx+4) then
+			nxx=ny
+		endif
+	enddo
+	if (year(i)==nxx) then								!test the date in February
+		mon(2)=29
+	endif
+110			nd(i)=0
+	if (month(i)==1) then
+		nd(i)=day(i)
+	else
+		do j=1,month(i)-1
+			nd(i)=nd(i)+mon(j)
+		enddo
+		nd(i)=nd(i)+day(i)
+	endif
+enddo
+close (1)
+close (2)
+close (3)
+!       initialization
+do i=1,nrows
+	do j=1,ncols
+		do k=1,n1
+			out_rs(k,i,j)=0.0
+		enddo
+		do k=1,n2
+			out_ri(k,i,j)=0.0
+		enddo
+		do k=1,n3
+			out_rg(k,i,j)=0.0
+		enddo
+		do k=1,n4
+			out_sm(k,i,j)=0.0
+		enddo
+		do k=1,n5
+			out_et(k,i,j)=0.0
+		enddo
+		s_int(i,j)=0.0			!initial interception storage
+		s_dep(i,j)=0.0			!initial depression storage
+	enddo
+enddo
+if (k_ss<0.0) then
+	open (16,FILE='..\..\arcview\ascii\moisture.asc',STATUS='old')
+    do j=1,6
+	read (16,*) help1(j), help2(j)
+    enddo
+	do i=1,nrows
+		read (16,*) (sm(i,j),j=1,ncols)
+		do j=1,ncols
+			if (porosity(i,j)>0.0 .and. sm(i,j)>0.0) then
+				sm(i,j)=sm(i,j)*porosity(i,j)		!initial soil moisture
+			endif
+		enddo
+	enddo
+	close (16)
+else
+	do i=1,nrows
+		do j=1,ncols
+			if (fieldcap(i,j)>0.0) then
+				sm(i,j)=max(0.0,fieldcap(i,j)*k_ss)		!initial soil moisture
+			endif
+		enddo
+	enddo
+endif
+
+
+
+do i=1,n4
+	nsm(i)=0
+enddo
+do m=1,nrows
+	do n=1,ncols
+		if (month(1)==11) then
+			snow(m,n)=15.0
+		else if (month(1)==12) then
+			snow(m,n)=25.0
+		else if (month(1)==1) then
+			snow(m,n)=35.0
+		else if (month(1)==2) then
+			snow(m,n)=45.0
+		else
+			snow(m,n)=0.0
+		endif
+	enddo
+enddo
+!       model simulation
+Inquire (file=Trim(WetSpa_WrkDir)//'\Model\Input\Q.txt',exist=Q_exist)
+open (3,FILE='..\..\model\output\balance.txt')
+open (4,FILE='..\..\model\output\q_tot.txt')
+if (Q_exist) THEN
+	if (k_snow<0.0) then
+		write (3,120)
+		write (4,1400)
+	else
+		write (3,125)
+		write (4,1450)
+	endif
+else
+	if (k_snow<0.0) then
+		write (3,120)
+		write (4,130)
+	else
+		write (3,125)
+		write (4,135)
+	endif
+endif
+120     format ('YyyY Mm Dd Hh Rainfall Intercep SoilMois Infiltra Evaporat Percolat S_runoff IntrFlow GWaterFl Runoff_T Delta_GW')
+125     format ('YyyY Mm Dd Hh Rainfall Intercep SoilMois Infiltra Evaporat Percolat S_runoff IntrFlow GWaterFl Runoff_T Delta_GW        T(°C)')
+
+130     format ('    year   month      day     hour    rain        Qs          Qi          Qg          Q')
+135     format ('    year   month      day     hour    rain        Qs          Qi          Qg          Q        T(°c)')
+
+1400     format ('Year Mm Dd Hh Rainfall S.Runoff Intrflow G_WaterF Tot_Flow Residual')
+1450     format ('Year Mm Dd Hh Rainfall S.Runoff Intrflow G_WaterF Tot_Flow Residual    T(°c)')
+
+Partial_Days=0.0 
+Partial_Hours=0.0 
+Partial_Minutes=0.0
+Partial_Seconds=0.0
+Current_Days=0 
+Current_Hours=0 
+Current_Minutes=0 
+Current_Seconds=0
+Total_RunT=0.0
+nunit=0		!cell unit
+mmm=max(TimeJump,30)
+runtime=0
+DD='99'
+HH='99'
+MM='99'
+SS='99'
+
+write (*,'(11x,a)')     "% Accomplished!      NRows         Cell#            Elapsed-time"
+write (*,'(10x,a,6x,a)') Repeat(char(219), 45),"( Dd:Hh:Mm:Ss )"
+do m=1,nrows
+	if (m>mmm) then
+		! initialize the system clock
+		Call System_Clock(current_time)
+		Call System_Clock(count_rate=Cr)
+		Call System_Clock(count_max=Cm)
+		Rate = real (Cr)
+		Total_RunT=(current_time-start_time)/Rate
+		mmm=mmm+TimeJump
+		runtime=runtime+1
+		progress=(real(runtime)/real(chunks))*100.0
+		if 		(Total_RunT<60.0) Then
+			Current_Seconds=int(Total_RunT)
+			Current_Minutes=0
+			Current_Hours=0
+			Current_Days=0
+		ELSEIF	(Total_RunT>=60.0 .and. Total_RunT<3600.0) Then
+			Current_Minutes=int(Total_RunT/60.0)
+			Partial_Minutes=(Total_RunT/60.0)-Current_Minutes
+			Current_Seconds=int(Partial_Minutes*60.0)
+			Current_Hours=0
+			Current_Days=0
+		ELSEIF	(Total_RunT>=3600.0 .and. Total_RunT<86400.0) Then
+			Current_Hours=int(Total_RunT/3600.0)		! hours in second
+			Partial_Hours=(Total_RunT/3600.0)-Current_Hours
+			Current_Minutes=int(Partial_Hours*60.0)
+			Partial_Minutes=(Partial_Hours*60.0)-Current_Minutes
+			Current_Seconds=int(Partial_Minutes*60.0)
+			Current_Hours=0
+			Current_Days=0
+		ELSE
+			Current_Days=int(Total_RunT/86400.0)
+			Partial_Days=(Total_RunT/86400.0)-Current_Days
+			Current_Hours=int(Partial_Days*24.0)		
+			Partial_Hours=(Partial_Days*24.0)-Current_Hours
+			Current_Minutes=int(Partial_Hours*60.0)
+			Partial_Minutes=(Partial_Hours*60.0)-Current_Minutes
+			Current_Seconds=Partial_Minutes*60.0		! minutes in second
+	ENDIF
+		
+		! 	--------> Converting integer to STRING:		write(MyString, '(i2.2)') integer_number 	
+		write(DD,'(i2.2)') Current_Days
+		write(HH,'(i2.2)') Current_Hours
+		write(MM,'(i2.2)') Current_Minutes
+		write(SS,'(i2.2)') Current_Seconds
+		Elapsed_time=DD//":"//HH//":"//MM//":"//SS
+		write(*,'(10x,a1,4x,i6,6x,a1,3x,i6,4x,a1,3x,i6,3x,a1,1x,a3,4x,a11)') Char(219),&
+		int(progress),Char(219),m,Char(219),nunit,Char(219),"-->",Elapsed_time
+	endif
+	do n=1,ncols
+!		if (n==1) print*, "TEST: Nr of rows= ", m
+		if (shed(m,n)<0 .or. runoff_co(m,n)<0.0 .or. thiessen_p(m,n)<0.0 .or. &
+		slope(m,n)<0.0 .or. porosity(m,n)<0.0 .or. rootdepth(m,n)<0.0 .or. interc_max(m,n)<0.0) then
+			goto 200
+		endif
+		nunit=nunit+1								!cell unit
+		do j=1,nr
+			qs_cell(j)=0.0
+			qi_cell(j)=0.0
+		enddo
+		do i=1,nr
+			tt0=year(i)*1000000+month(i)*10000+day(i)*100+hour(i)
+!			Precipitation and PET for each grid cell
+			v_rain=p(thiessen_p(m,n),i)
+			v_rain=max(0.0,v_rain)
+			v_pet=pet(thiessen_e(m,n),i)*k_ep
+			v_pet=max(0.0,v_pet)
+!			snowmelt
+			if (k_snow<0.0) then
+				v_sm=0.0
+				goto 152
+			else
+				t_cell=t(thiessen_t(m,n),i)
+			endif
+			if (t_cell<=T0) then
+				v_sm=0.0
+				snow(m,n)=snow(m,n)+v_rain		
+				v_ei=0.0
+				v_interc=0.0
+				s_int(m,n)=0.0		
+				v_netp=0.0
+				v_rs=0.0
+				v_infil=0.0
+				v_ed=0.0
+				v_depre=0.0
+				s_dep(m,n)=0.0	
+				v_es=0.0
+				v_ri=0.0
+				v_perco=0.0
+				goto 180
+
+			else if (snow(m,n)<=0.0) then
+				v_sm=0.0
+				goto 152 
+			else
+				v_sm=min((k_snow*(t_cell-T0)*dt/24+k_rain*v_rain*(t_cell-T0)*dt/24),snow(m,n))
+				snow(m,n)=snow(m,n)-v_sm
+				snow(m,n)=max(0.0,snow(m,n))
+			endif
+	!       interception
+	152		if (v_rain>0.0 .or. s_int(m,n)>0.0) then
+				c_max=max(0.0,interc_max(m,n))
+				c_min=max(0.0,interc_min(m,n))
+				nd0=nd(i)
+				help0=(1.0+sin(2.0*pi*(nd0-87.0)/365.0))**1.35
+				cap_i=c_min+(c_max-c_min)*help0/2.55
+				cap_i=max(0.0,cap_i)
+				if (v_pet<s_int(m,n)) then
+					v_ei=max(0.0,v_pet)				!evaporation from interception storage						
+				else
+					v_ei=max(0.0,s_int(m,n))
+				endif
+				if (v_rain<=(cap_i-s_int(m,n))) then
+					v_interc=v_rain				!interception
+				else
+					v_interc=max(0.0,cap_i-s_int(m,n))
+				endif
+				s_int(m,n)=max(0.0,s_int(m,n)+v_interc-v_ei)	!interception storage
+				v_netp=max(0.0,v_rain-v_interc)				!net rainfall to the ground
+			else
+				v_ei=0.0
+				v_interc=0.0
+				s_int(m,n)=0.0
+				v_netp=0.0
+			endif
+	!		rainfall excess and infiltration
+			v_netp=max(0.0,v_netp+v_sm)			!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+
+			if (v_netp>0.0) then
+				if (v_netp>=p_max) then
+					cp=1.0
+				else
+					cp=k_run-(k_run-1.0)*v_rain/p_max
+				endif
+
+				if (runoff_co(m,n)>0.99) then
+					v_run=1.0
+				else if (interc_max(m,n)<0.01) then
+					v_run=k_imp+(runoff_co(m,n)-k_imp)*(sm(m,n)/porosity(m,n))**cp    
+					v_run=max(0.0,v_run)
+				else 	
+					v_run=runoff_co(m,n)*(sm(m,n)/porosity(m,n))**cp
+					v_run=max(0.0,v_run)
+				endif   
+				v_rs=max(0.0,v_netp*v_run)				!rainfall excess
+				v_infil=max(0.0,v_netp*(1-v_run))			!infiltration
+				if (sm(m,n)>0.9*porosity(m,n)) then		!for saturation overland flow
+					v_rs=v_netp
+					v_infil=0.0
+				endif
+			else
+				v_rs=0.0
+				v_infil=0.0
+			endif
+	!   depression and overland flow
+			if (v_rs>0.0 .and. depression(m,n)>0.0) then
+				if ((v_pet-v_ei)<s_dep(m,n)) then
+					v_ed=max(0.0,v_pet-v_ei)			!evaporation from depression storage
+				else
+					v_ed=max(0.0,s_dep(m,n))
+				endif
+				s_dep1=max(0.0,s_dep(m,n))
+				v_crain=max(0.0,v_rs-depression(m,n)*LOG(1.0-s_dep(m,n)/depression(m,n)))
+				v_depre=max(0.0,v_rs*EXP(0.0-v_crain/depression(m,n)))	!depression
+				s_dep(m,n)=max(0.0,s_dep(m,n)+v_depre-v_ed)	!depression storage
+				if (s_dep(m,n)>=depression(m,n)) then
+					v_depre=depression(m,n)-s_dep1
+					s_dep(m,n)=depression(m,n)
+				endif
+				v_rs=max(0.0,v_rs-v_depre)				!overland flow
+			else if (s_dep(m,n)>0.0) then
+				if ((v_pet-v_ei)<s_dep(m,n)) then
+					v_ed=max(0.0,v_pet-v_ei)
+				else
+					v_ed=max(0.0,s_dep(m,n))
+				endif
+				v_run=max(0.0,runoff_co(m,n)*sm(m,n)/porosity(m,n))		       
+				v_infil=max(0.0,(s_dep(m,n)-v_ed)*(1-v_run))	!infiltration
+				v_depre=0.0
+				s_dep(m,n)=max(0.0,s_dep(m,n)-v_ed-v_infil)
+				v_rs=0.0
+			else
+				v_ed=0.0
+				v_depre=0.0
+				s_dep(m,n)=0.0
+				v_rs=0.0
+			endif
+!			evapotranspiration from soil
+			if (sm(m,n)>residual(m,n)) then
+				if (sm(m,n)<fieldcap(m,n)) then
+					v_es=(v_pet-v_ei-v_ed)*((sm(m,n)-wilting(m,n))/(fieldcap(m,n)-wilting(m,n)))
+					v_es=max(0.0,v_es)
+				else
+					v_es=max(0.0,v_pet-v_ei-v_ed)
+				endif
+			else
+				v_es=0.0
+			endif
+			if (interc_max(m,n)<0.01) then
+				v_es=v_es*0.3	!for urban areas				
+				v_es=max(0.0,v_es)
+			endif
+!			groundwater recharge and interflow
+			temp1=porosity(m,n)-v_es-residual(m,n)
+			if ((sm(m,n)-v_es)>fieldcap(m,n)) then	!percolation
+				v_perco=conductivity(m,n)*((sm(m,n)-v_es-residual(m,n))/temp1)**poreindex(m,n)
+				v_perco=max(0.00001,v_perco)
+			else
+				v_perco=0.0
+			endif
+
+			temp2=sm(m,n)-v_es-v_perco-residual(m,n)
+			if ((sm(m,n)-v_es-v_perco)>fieldcap(m,n)) then	!interflow
+				v_ri=ki*slope(m,n)*conductivity(m,n)*(temp2/temp1)**poreindex(m,n)
+				v_ri=max(0.000001, v_ri)
+			else
+				v_ri=0.0
+			endif
+
+!			flow routing
+			if (v_rs>0.0) then						
+				do k=uh_min(nunit),uh_max(nunit)
+					nt=k+i+1		!time step 
+					if (nt>nr) then
+						goto 160
+					endif
+					qs_cell(nt)=qs_cell(nt)+v_rs/1000.0*uh(nunit,k)*area/dt/3600.0
+				enddo
+			endif
+160			if (v_ri>0.0) then
+				do k=uh_min(nunit),uh_max(nunit)
+					nt=k+i+1		!time step 
+					if (nt>nr) then
+						goto 180
+					endif
+					qi_cell(nt)=qi_cell(nt)+v_ri/1000.0*uh(nunit,k)*area/dt/3600.0
+				enddo
+			endif									
+			if (lchoice==1) then	
+				qs(i)=qs(i)+qs_cell(i)		!summation of qs_cell	
+				qi(i)=qi(i)+qi_cell(i)		!summation of qi_cell
+			else
+				qs_s(i,shed(m,n))=qs_s(i,shed(m,n))+qs_cell(i)
+				qi_s(i,shed(m,n))=qi_s(i,shed(m,n))+qi_cell(i)
+			endif
+!			water balance
+180			sm(m,n)=max(0.00001, sm(m,n)+v_infil-v_es-v_perco-v_ri)
+			rain_h(i)=max(0.0,rain_h(i)+v_rain/ncell)
+			if (k_snow>=0.0) then
+				temp(i)=temp(i)+t_cell/ncell
+			endif
+			interc_h(i)=(interc_h(i)+v_interc/ncell)
+			sm_h(i)=(sm_h(i)+sm(m,n)/ncell)
+			infil_h(i)=(infil_h(i)+v_infil/ncell)
+			et_h(i)=(et_h(i)+(v_ei+v_ed+v_es)/ncell)
+			rs_h(i)=(rs_h(i)+v_rs/ncell)
+			ri_h(i)=(ri_h(i)+v_ri/ncell)
+			perco_s(i,shed(m,n))=(perco_s(i,shed(m,n))+v_perco/cell_sub(shed(m,n)))
+			pet_s(i,shed(m,n))=(pet_s(i,shed(m,n))+v_pet/cell_sub(shed(m,n)))
+			et_s(i,shed(m,n))=(et_s(i,shed(m,n))+(v_ei+v_ed+v_es)/cell_sub(shed(m,n)))
+			et(m,n)=(v_ei+v_ed+v_es)
+!			Spatial output calculation
+			if (nsp(1)>0) then
+				do k=1,nsp(1)
+					if (tt0>=tt(1,k,1) .and. tt0<=tt(1,k,2)) then
+						out_rs(k,m,n)=out_rs(k,m,n)+v_rs
+					endif
+				enddo
+			endif
+			if (nsp(2)>0) then
+				do k=1,nsp(2)
+					if (tt0>=tt(2,k,1) .and. tt0<=tt(2,k,2)) then
+						out_ri(k,m,n)=out_ri(k,m,n)+v_ri
+					endif
+				enddo
+			endif
+			if (nsp(3)>0) then
+				do k=1,nsp(3)
+					if (tt0>=tt(3,k,1) .and. tt0<=tt(3,k,2)) then
+						out_rg(k,m,n)=out_rg(k,m,n)+v_perco
+					endif
+				enddo
+			endif
+			if (nsp(4)>0) then
+				do k=1,nsp(4)
+					if (tt0>=tt(4,k,1) .and. tt0<=tt(4,k,2)) then
+						out_sm(k,m,n)=out_sm(k,m,n)+sm(m,n)
+						if (nunit==1) then
+							nsm(k)=nsm(k)+1
+						endif
+					endif
+				enddo
+			endif
+			if (nsp(5)>0) then
+				do k=1,nsp(5)
+					if (tt0>=tt(5,k,1) .and. tt0<=tt(5,k,2)) then
+						out_et(k,m,n)=out_et(k,m,n)+et(m,n)
+					endif
+				enddo
+			endif
+		enddo
+200		continue
+	enddo
+enddo
+write (*,'(10x,a)') Repeat(char(219), 45)
+print *
+print *, Repeat(CHAR(220), 78)
+print *
+!	integration
+!	groundwater reservoir
+if (Q_exist) THEN
+	OPEN(10, file=Trim(WetSpa_WrkDir)//'\Model\Input\Q.txt',STATUS='old',&
+	Action='Read')
+	Read(10,*)
+ELSE
+	write (*,'(A)') "File Q.txt doesn't exist in the Model input folder for evaluating the model performance."
+ENDIF
+
+
+
+
+do j=1,nsubs
+	k=10000+j
+	Write(Units, '(i4.4)') j
+	open(k, file='Balance_Subs_'//Units//'.txt', action="write")
+	write(k, '(a)') "i		qg_s(i,j)		v_rg		gt_s(i-1,j)		pet_s(i,j)		et_s(i,j)		perco_s(i,j)		perco_h(i)		rg_h(i)		gt_h(i)		v_eg(j)		et_h(i)		v_egmin		qg(nt)"
+ Enddo
+		
+ 
+
+ 
+ 
+do i=1,nr
+	if (Q_exist) THEN
+		Read(10,*) help,help,help,help,Q_Obs
+	ENDIF
+	nriver=0													!number of channels
+	v_egmin=0.0
+	do j=1,nsubs
+		nriver=nriver+1
+		v_rg=kg_sub(j)*gt_s(i-1,j)**GWS_Exp		!non-linear reservoir groundwater storage
+!		v_rg=kg_sub(j)*gt_s(i-1,j)**1.0		!linear reservoir
+		qg_s(i,j)=v_rg*cell_sub(j)*area/1000.0/dt/3600.0			
+		v_eg(j)=(pet_s(i,j)-et_s(i,j))*gt_s(i-1,j)/g_max
+		gt_s(i,j)=gt_s(i-1,j)+perco_s(i,j)-v_rg-v_eg(j)
+		perco_h(i)=perco_h(i)+perco_s(i,j)*cell_sub(j)/ncell
+		rg_h(i)=rg_h(i)+v_rg*cell_sub(j)/ncell
+		gt_h(i)=gt_h(i)+gt_s(i,j)*cell_sub(j)/ncell
+		if (v_eg(j)>0.0) then										!total evapotranspiration
+			et_h(i)=et_h(i)+v_eg(j)*cell_sub(j)/ncell
+			v_egmin=max(v_egmin,v_eg(j))
+		endif
+		do k=uhr_min(nriver),uhr_max(nriver)						!baseflow routing
+			nt=k+i	
+			if (nt>nr) then
+				goto 210
+			endif
+			qg(nt)=qg(nt)+qg_s(i,j)*uh_river(nriver,k)
+		enddo
+if (i>2349) write(10000+j, '(1(i4,1x),20(f12.6,8x))') i,qg_s(i,j),v_rg,gt_s(i-1,j),pet_s(i,j),et_s(i,j),perco_s(i,j),perco_h(i),rg_h(i),gt_h(i),v_eg(j),et_h(i),v_egmin,qg(nt)
+
+!		discharge at subwatershed outlet
+210		if (nq_sub>0) then						
+				do m=1,nq_sub
+					if (j==no_sub(m)) then
+						qs_s(i,m)=qs_s(i,m)+qi_s(i,m)+qg_s(i,m)
+					endif
+				enddo
+	!		outflow at watershed outlet
+			do k=uhr_min(nriver),uhr_max(nriver)			!river damping
+				nt=k+i
+				if (nt>nr) then
+					goto 220
+				endif
+				qs(nt)=qs(nt)+qs_s(i,j)*uh_river(nriver,k)
+				qi(nt)=qi(nt)+qi_s(i,j)*uh_river(nriver,k)
+			enddo
+		endif
+220		continue
+	enddo
+	if (nsp(5)>0 .and.v_egmin>0.0) then	 
+		do k=1,nsp(5)
+			do m=1,nrows
+				do n=1,ncols
+					if (shed(m,n)>0 .and. tt0>=tt(5,k,1) .and. tt0<=tt(5,k,2)) then
+						out_et(k,m,n)=out_et(k,m,n)+v_eg(shed(m,n))
+					endif
+				enddo
+			enddo
+		enddo
+	endif
+	
+!		discharge and water balane output
+	Q_tot=qs(i)+qi(i)+qg(i)
+	if (Q_exist) THEN
+		if (k_snow>=0.0) then
+			write(4,'(i4,1x,i2.2,1x,i2.2,1x,i2.2,1x,100(f8.3,1x))') year(i),month(i),day(i),hour(i),&
+			rain_h(i),qs(i),qi(i),qg(i),Q_tot,Q_Obs-Q_tot,temp(i)
+			write(3,'(i4,1x,i2.2,1x,i2.2,1x,i2.2,1x,100(f8.3,1x))') year(i),month(i),day(i),hour(i),&
+			rain_h(i),interc_h(i),sm_h(i),infil_h(i),et_h(i),perco_h(i),rs_h(i),ri_h(i),rg_h(i),&
+			rs_h(i)+ri_h(i)+rg_h(i),gt_h(i),temp(i)
+		else
+			write(4,'(i4,1x,i2.2,1x,i2.2,1x,i2.2,1x,100(f8.3,1x))') year(i),month(i),day(i),hour(i),&
+			rain_h(i),qs(i),qi(i),qg(i),Q_tot,Q_Obs-Q_tot
+			write(3,'(i4,1x,i2.2,1x,i2.2,1x,i2.2,1x,100(f8.3,1x))') year(i),month(i),day(i),hour(i),&
+			rain_h(i),interc_h(i),sm_h(i),infil_h(i),et_h(i),perco_h(i),rs_h(i),ri_h(i),rg_h(i),&
+			rs_h(i)+ri_h(i)+rg_h(i),gt_h(i)
+		endif
+	else
+		if (k_snow>=0.0) then
+			write(4,'(i4,1x,i2.2,1x,i2.2,1x,i2.2,1x,100(f8.3,1x))') year(i),month(i),day(i),hour(i),&
+			rain_h(i),qs(i),qi(i),qg(i),Q_tot,temp(i)
+			write(3,'(i4,1x,i2.2,1x,i2.2,1x,i2.2,1x,100(f8.3,1x))') year(i),month(i),day(i),hour(i),&
+			rain_h(i),interc_h(i),sm_h(i),infil_h(i),et_h(i),perco_h(i),rs_h(i),ri_h(i),rg_h(i),&
+			rs_h(i)+ri_h(i)+rg_h(i),gt_h(i),temp(i)
+		else
+			write(4,'(i4,1x,i2.2,1x,i2.2,1x,i2.2,1x,100(f8.3,1x))') year(i),month(i),day(i),hour(i),&
+			rain_h(i),qs(i),qi(i),qg(i),Q_tot
+			write(3,'(i4,1x,i2.2,1x,i2.2,1x,i2.2,1x,100(f8.3,1x))') year(i),month(i),day(i),hour(i),&
+			rain_h(i),interc_h(i),sm_h(i),infil_h(i),et_h(i),perco_h(i),rs_h(i),ri_h(i),rg_h(i),&
+			rs_h(i)+ri_h(i)+rg_h(i),gt_h(i)
+		endif
+	endif
+	if (nq_sub>0) then
+		write(8,'(i4,1x,i2,1x,i2,1x,i2,1x,'//nCopy//'(f8.3,1x))') year(i),month(i),day(i),hour(i),&
+		(qs_s(i,j),j=1,nq_sub)
+	endif
+enddo
+close (3)
+close (4)
+close (8)
+do j=1,nsubs
+	k=10000+j
+	close (k)
+Enddo
+
+return
+end SUBROUTINE fullmodel
+
+!========================================================================!
+!========================================================================!
+!========================================================================!
+Subroutine ModelCalls(ModelCalls_nr,WetSpa_WrkDir)
+integer		:: Call_Nr,ModelCalls_nr,Line_Number
+character(8)  	:: date,Time_call
+character(10) 	:: time,Date_call
+character(5)  	:: zone
+character(4)	:: Year
+character(2)	:: Month,Day,Hour,Minute,Second
+integer		:: values(8)
+character*112	:: Line_Text,ModelCalls_txt
+integer		:: Len_CWD,Len_WetSpa
+character(len=512) 	:: CWD,WetSpa_WrkDir
+
+!-----------> Get date and time
+call date_and_time(date,time,zone,values)
+call date_and_time(DATE=date,ZONE=zone)
+call date_and_time(TIME=time)
+call date_and_time(VALUES=values)
+call date_and_time(VALUES=values)
+
+ModelCalls_nr=ModelCalls_nr+1
+write (Year, '(i4)') values(1)
+write (Month, '(i2.2)') values(2)
+write (Day,'(i2.2)') values(3)
+Date_call=Day//'/'//Month//'/'//Year
+write (Hour,'(i2.2)') values(5)
+write (Minute,'(i2.2)') values(6)
+write (Second,'(i2.2)') values(7)
+Time_call=Hour//':'//Minute//':'//Second
+
+call system ('IF not EXIST '//Trim(WetSpa_WrkDir)//'\Model\PROGRAM\ModelCalls.txt type nul>'//Trim(WetSpa_WrkDir)//'\Model\PROGRAM\ModelCalls.txt')
+OPEN(10, file=Trim(WetSpa_WrkDir)//'\Model\PROGRAM\ModelCalls.txt',STATUS='old',Action='Read')
+CWD=''
+READ (10,'(A)', END=5554) CWD
+5554	CLOSE(10)
+ModelCalls_nr=0
+if (Len(Trim(CWD))==0) THEN
+	call system ('ECHO Total model calls by PEST program: >>'//&
+	Trim(WetSpa_WrkDir)//'\Model\PROGRAM\ModelCalls.txt')
+	call system ("ECHO "//"Model_2   "//"  Call#   "//"   Date  "//"    Time  "//"  Runtime >>"//Trim(WetSpa_WrkDir)//'\Model\PROGRAM\ModelCalls.txt')
+	OPEN(10, file=Trim(WetSpa_WrkDir)//'\Model\PROGRAM\ModelCalls.txt',&
+	STATUS='old',position='append',Action='write')
+	write (10,'(A10,1x,i6,2x,A10,2x,A8)') "Start---->",ModelCalls_nr+1,&
+	Date_call,Time_call
+	print*
+	Close (10)
+ELSE
+	OPEN(10, file=Trim(WetSpa_WrkDir)//'\Model\PROGRAM\ModelCalls.txt',&
+	STATUS='old',Action='Read')
+	READ (10,*)
+	READ (10,*)
+	Do
+		READ (10,'(a)', END=555) Line_Text
+		ModelCalls_txt=Line_Text(11:18)
+		Read(ModelCalls_txt,'(i7)') i
+		ModelCalls_nr=max(ModelCalls_nr,i)
+	ENDDO
+555 CLOSE(10)
+	OPEN(10, file=Trim(WetSpa_WrkDir)//'\Model\PROGRAM\ModelCalls.txt',&
+	STATUS='old',position='append',Action='write')
+	write (10,'(A10,1x,i6,2x,A10,2x,A8)') "Start---->",ModelCalls_nr+1,&
+	Date_call,Time_call
+	print*
+	Close (10)
+ENDIF
+500 continue
+RETURN
+END Subroutine ModelCalls
+
+!========================================================================!
+!========================================================================!
+!========================================================================!
+Subroutine ModelRunTime(T1,T2,WetSpa_WrkDir,ModelCalls_nr,&
+Date_call,Time_call,start_time)
+! ***************************************************
+real				:: T1,T2,T3, Rate,Total_RunT
+integer				:: ModelCalls_nr
+integer				:: start_time,end_time,current_time
+integer				:: Cr	! system_clock count rate
+integer				:: Cm	! system_clock count max
+
+
+character(8)  		:: date,Time_call,Time_call_end
+character(10) 		:: time,Date_call,Date_call_end
+character(5)  		:: zone
+character(4)		:: Year
+character(2)		:: Month,Day,Hour,Minute,Second
+integer			:: values(8)
+character(len=512) 	:: WetSpa_WrkDir
+Logical			:: exist
+! ---------------------------------------------------
+call CPU_TIME(T3)
+
+! initialize the system clock
+Call System_Clock(end_time)
+Call System_Clock(count_rate=Cr)
+Call System_Clock(count_max=Cm)
+Rate = real (Cr)
+
+!-----------> Get date and time
+call date_and_time(date,time,zone,values)
+call date_and_time(DATE=date,ZONE=zone)
+call date_and_time(TIME=time)
+call date_and_time(VALUES=values)
+write (Year, '(i4)') values(1)
+write (Month, '(i2.2)') values(2)
+write (Day,'(i2.2)') values(3)
+Date_call_end=Day//'/'//Month//'/'//Year
+write (Hour,'(i2.2)') values(5)
+write (Minute,'(i2.2)') values(6)
+write (Second,'(i2.2)') values(7)
+Time_call_end=Hour//':'//Minute//':'//Second
+
+Inquire (file=Trim(WetSpa_WrkDir)//'\Model\PROGRAM\ModelCalls.txt',&
+exist=exist)
+if (exist) THEN
+	OPEN(10, file=Trim(WetSpa_WrkDir)//'\Model\PROGRAM\ModelCalls.txt',&
+	STATUS='old',position='append',Action='write')
+ELSE
+	OPEN(10, file=Trim(WetSpa_WrkDir)//'\Model\PROGRAM\ModelCalls.txt',&
+	STATUS='new',Action='write')
+	write (10,'(5A10)') "Model_2   ","  Call#   ","   Date  ","    Time  ","  Runtime "
+ENDIF
+Total_RunT=(end_time-start_time)/Rate
+
+if ((Total_RunT)<60.001) write (10,'(A10,1x,A6,2x,A10,2x,A8,1x,F4.1,9a)') "Finish--->",&
+"",Date_call_end,Time_call_end,(Total_RunT)," seconds."
+if ((Total_RunT)>60.001 .and. (Total_RunT)<3600.01) write (10,'(A10,1x,A6,2x,A10,2x,A8,1x,F5.2,9a)') &
+"Finish--->","",Date_call_end,Time_call_end,(Total_RunT)/60.0," minutes."
+if ((Total_RunT)>3600.001 .and. (Total_RunT)<86400.01) write (10,'(A10,1x,A6,2x,A10,2x,A8,1x,F7.3,7a)') &
+"Finish--->","",Date_call_end,Time_call_end,(Total_RunT)/3600.0," hours."
+if ((Total_RunT)>86400.001) write (10,'(A10,1x,A6,2x,A10,2x,A8,1x,F10.4,6a)') "Finish--->","",Date_call_end,&
+Time_call_end,(Total_RunT)/86400.0," days."
+print*
+print*
+print*
+write (*,'(5A10)') "Model_2   ","  Call#   ","   Date  ","    Time  ","  Runtime "
+if ((Total_RunT)<60.001) write (*,'(A10,1x,A6,2x,A10,2x,A8,1x,F4.1,9a)') "Finish--->",&
+"",Date_call_end,Time_call_end,(Total_RunT)," seconds."
+if ((Total_RunT)>60.001 .and. (Total_RunT)<3600.01) write (*,'(A10,1x,A6,2x,A10,2x,A8,1x,F5.2,9a)') &
+"Finish--->","",Date_call_end,Time_call_end,(Total_RunT)/60.0," minutes."
+if ((Total_RunT)>3600.001 .and. (Total_RunT)<86400.01) write (*,'(A10,1x,A6,2x,A10,2x,A8,1x,F7.3,7a)') &
+"Finish--->","",Date_call_end,Time_call_end,(Total_RunT)/3600.0," hours."
+if ((Total_RunT)>86400.001) write (*,'(A10,1x,A6,2x,A10,2x,A8,1x,F10.4,6a)') "Finish--->","",Date_call_end,&
+Time_call_end,(Total_RunT)/86400.0," days."
+print*
+Close (10)
+
+RETURN
+END Subroutine ModelRunTime

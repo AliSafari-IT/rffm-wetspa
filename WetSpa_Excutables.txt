@@ -1,0 +1,19 @@
+List of WetSpa Model excutable files in the folder of model programs: ..\WetSpa\Model\Program\
+A) WetSpa Model 1 **********************
+RelDir_VMM_Mean_Spatial_Parameters.exe		#calculates mean of spatial model parameters for subbasins
+RelDir_VMM_IUH_2018.exe						#calculates IHU at cell, river, subbasin and basin levels
+RelDir_VMM_Subbasins_P_PET_T.exe			#calculates mean aerial precipitation, evaporation and temperature using Thiessen polygon technique
+Model1_PEST_FFA.exe							#WetSpa Model 1 coupled with FloodFrequencyAnalysis.exe
+RelDir_VMM_Evaluation_CalVal.exe			#Evaluates model performance
+FloodFrequencyAnalysis.exe					#Analyzes flood frequency for measured and simulated flows
+other_prog1
+other_prog2
+other_prog3
+B) WetSpa Model 2 **********************
+RelDir_VMM_IUH_2018.exe						#calculates IHU at cell, river, subbasin and basin levels
+Model1_PEST_FFA.exe							#WetSpa Model 2
+RelDir_VMM_Evaluation_CalVal.exe			#Evaluates model performance
+FloodFrequencyAnalysis.exe					#Analyzes flood frequency for measured and simulated flows
+other_prog1
+other_prog2
+other_prog3
