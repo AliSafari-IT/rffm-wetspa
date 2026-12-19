@@ -10,7 +10,7 @@ this repository.
 | Grid | 2188 × 1608 cells at 30 m; **1,998,167** active cells (1,798 km²), 14 subbasins |
 | Period | 1999-01-01 – 2009-12-31, daily (`dt_hours = 24`, 4,018 steps) |
 | Forcing | 7 rainfall/PET stations (Thiessen), no snow |
-| Parameters | From the legacy `input.txt` (11-parameter format, calibrated with an older legacy version); `gws_exp = 1` |
+| Parameters | From the legacy `input.txt` (11-parameter format, origin of the calibration unknown); `gws_exp = 1` |
 | Routing | `outlet` |
 | Maps | runoff, interflow, recharge, moisture, evapotranspiration over the whole period |
 
