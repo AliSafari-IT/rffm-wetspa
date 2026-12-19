@@ -19,7 +19,7 @@ executable. Relative paths in a JSON file are relative to that file.
   "obs_discharge_file": "Q.txt",
   "output_dir": "output",
   "dt_hours": 24,
-  "routing": "outlet",
+  "routing": "river",
   "legacy_compat": false,
   "parameters": {"ki": 1.55, "kg": 0.0131, "k_ss": 1.02, "k_ep": 1.18, "g0": 8.7,
                  "g_max": 390.3, "t0": 0.0, "k_snow": -1, "k_rain": 0, "k_run": 2.31,
@@ -33,7 +33,7 @@ executable. Relative paths in a JSON file are relative to that file.
 | Key | Meaning |
 |---|---|
 | `dt_hours` | Model time step, whole hours ≥ 1; must match the station tables |
-| `routing` | `outlet`: cell IUH straight to the outlet. `river`: cell IUH to the subbasin river, then river IUH |
+| `routing` | `river` (default): cell IUH to the subbasin river, then river IUH; needed for gauges. `outlet`: cell IUH straight to the outlet (the original default; legacy projects keep their own choice when imported) |
 | `runoff_scheme` | `original` (default): C·(θ/θs)^α. `antecedent`: once the antecedent effective rainfall CPe exceeds `m7`, pervious cells use 1 − exp(−PI/`m8`), PI in mm/h (science-roadmap.md, package 6). Not allowed with `legacy_compat` |
 | `legacy_compat` | Reproduce the legacy model exactly (see legacy-review.md) |
 | `write_uh` | Also write `uh_cell.txt` and `uh_river.txt` |

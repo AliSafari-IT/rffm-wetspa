@@ -81,7 +81,7 @@ def test_gauges():
     assert "gauge_obs_file(2) = 'q.txt'" in nml
     assert "gauge_obs_file(1)" not in nml
     with pytest.raises(ValidationError, match="routing 'river'"):
-        make(gauges=[Gauge(name="a", subbasin=1)])
+        make(routing="outlet", gauges=[Gauge(name="a", subbasin=1)])
     with pytest.raises(ValidationError, match="unique"):
         make(routing="river", gauges=[Gauge(name="a", subbasin=1), Gauge(name="a", subbasin=2)])
     with pytest.raises(ValidationError):

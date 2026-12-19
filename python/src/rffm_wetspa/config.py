@@ -100,7 +100,7 @@ class WetSpaConfig(BaseModel):
     obs_discharge_file: Path | None = None
     output_dir: Path = Path("output")
     dt_hours: int = Field(24, ge=1)
-    routing: Routing = "outlet"
+    routing: Routing = "river"
     runoff_scheme: RunoffScheme = "original"
     legacy_compat: bool = False
     quiet: bool = False

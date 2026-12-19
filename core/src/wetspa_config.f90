@@ -4,7 +4,7 @@
 !>
 !>   &run
 !>     grid_dir = 'grids', precip_file = 'P.txt', pet_file = 'PET.txt',
-!>     output_dir = 'out', dt_hours = 24, routing = 'outlet'
+!>     output_dir = 'out', dt_hours = 24, routing = 'river'
 !>   /
 !>   &parameters
 !>     ki = 1.545, kg = 0.0131, k_ss = 1.019, k_ep = 1.182, g0 = 8.66, g_max = 390.3,
@@ -57,7 +57,7 @@ module wetspa_config
     integer :: dt = 24
     !> 'outlet': cell IUH straight to the catchment outlet (T0_h, delta_h; legacy choice 1)
     !> 'river' : cell IUH to the subbasin river, then river IUH (T0_s, delta_s; legacy choice 2)
-    character(len=16) :: routing = 'outlet'
+    character(len=16) :: routing = 'river'
     !> 'original'  : runoff coefficient C*(SM/porosity)**alpha
     !> 'antecedent': high-flow scheme with parameters m7, m8 (docs/science-roadmap.md, package 6)
     character(len=16) :: runoff_scheme = 'original'
