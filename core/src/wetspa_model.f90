@@ -102,7 +102,8 @@ contains
     write (unit, '(3a)') '  "model": "wetspa", "version": "', model_version, '",'
     write (unit, '(3a)') '  "title": "', trim(cfg%title), '",'
     write (unit, '(a,i0,a,i0,a,i0,a)') '  "cells": ', cells%n, ', "subbasins": ', nsubs, ', "time_steps": ', nr, ','
-    write (unit, '(a,i0,3a)') '  "dt_hours": ', cfg%dt, ', "routing": "', trim(cfg%routing), '",'
+    write (unit, '(a,i0,5a)') '  "dt_hours": ', cfg%dt, ', "routing": "', trim(cfg%routing), &
+      '", "runoff_scheme": "', trim(cfg%runoff_scheme), '",'
     write (unit, '(3a,i0,a)') '  "legacy_compat": ', trim(merge('true ', 'false', cfg%legacy_compat)), &
       ', "nan_replacements": ', memo%count, ','
     write (unit, '(a,f12.3)') '  "runtime_seconds": ', real(count1 - count0, dp)/real(rate, dp)

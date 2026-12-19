@@ -40,6 +40,13 @@ module wetspa_processes
     real(dp) :: k_run = 1.0_dp     !< runoff-coefficient exponent at low rainfall intensity (-)
     real(dp) :: p_max = 100.0_dp   !< rainfall intensity at which the exponent reaches 1 (mm/time step)
     real(dp) :: gws_exp = 1.0_dp   !< groundwater outflow exponent (1 = linear reservoir)
+    !> High-flow runoff scheme (Safari, 2012, Eq. 4.14; Safari & De Smedt, 2014, Eq. 3):
+    !> once the antecedent effective rainfall CPe exceeds m7, the runoff coefficient of a
+    !> pervious cell is 1 - exp(-PI/m8), PI being the rainfall intensity (mm/h).
+    logical :: antecedent_runoff = .false.
+    real(dp) :: m7 = -1.0_dp              !< CPe threshold (mm)
+    real(dp) :: m8 = -1.0_dp              !< rainfall-intensity scaling (mm/h)
+    real(dp) :: cpe_reset_hours = 24.0_dp !< CPe is emptied after this many hours without rain
   end type global_params_t
 
   !> Static parameters of one grid cell (already converted to model units).
@@ -64,6 +71,8 @@ module wetspa_processes
     real(dp) :: interception = 0.0_dp
     real(dp) :: depression = 0.0_dp
     real(dp) :: soil_moisture = 0.0_dp
+    real(dp) :: cpe = 0.0_dp        !< antecedent effective rainfall (mm), antecedent runoff scheme
+    real(dp) :: dry_hours = 0.0_dp  !< hours since it last rained, antecedent runoff scheme
   end type cell_state_t
 
   !> Fluxes of one grid cell over one time step (mm).
@@ -156,8 +165,20 @@ contains
     type(nan_memory_t), intent(inout) :: memo
 
     real(dp) :: pet, cap_i, cp_exp, v_run, crain, s_dep1, temp1, temp2, base, infil_dep
+    real(dp) :: cpe_prev
 
     pet = pet_station*gp%k_ep
+
+    ! ---- antecedent effective rainfall: emptied after a dry period ---------------
+    cpe_prev = st%cpe
+    if (gp%antecedent_runoff) then
+      if (rain > 0.0_dp) then
+        st%dry_hours = 0.0_dp
+      else
+        st%dry_hours = st%dry_hours + dt_hours
+        if (st%dry_hours >= gp%cpe_reset_hours) st%cpe = 0.0_dp
+      end if
+    end if
 
     ! ---- snow ---------------------------------------------------------------
     if (gp%k_snow >= 0.0_dp) then
@@ -229,12 +250,19 @@ contains
         v_run = cp%runoff_co*(st%soil_moisture/cp%porosity)**cp_exp
         v_run = max(0.0_dp, v_run)
       end if
+      ! High-flow scheme for pervious cells, once the previous step's CPe exceeds m7.
+      if (gp%antecedent_runoff .and. cpe_prev > gp%m7 .and. cp%porosity > 0.0_dp &
+          .and. st%soil_moisture >= 0.0_dp .and. cp%runoff_co <= FULL_RUNOFF_COEFF) then
+        v_run = 1.0_dp - exp(-(rain/dt_hours)/gp%m8)
+      end if
       fx%surface_runoff = fx%net_rain*v_run
       fx%infiltration = fx%net_rain*(1.0_dp - v_run)
       if (st%soil_moisture > SATURATION_FRACTION*cp%porosity) then
         fx%surface_runoff = fx%net_rain   ! saturation overland flow
         fx%infiltration = 0.0_dp
       end if
+      ! CPe: rainfall on the surface minus interception, evaporation and infiltration.
+      if (gp%antecedent_runoff) st%cpe = st%cpe + fx%surface_runoff
     end if
 
     ! ---- depression storage and overland flow -----------------------------------

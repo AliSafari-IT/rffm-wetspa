@@ -47,6 +47,9 @@ module wetspa_config
     !> 'outlet': cell IUH straight to the catchment outlet (T0_h, delta_h; legacy choice 1)
     !> 'river' : cell IUH to the subbasin river, then river IUH (T0_s, delta_s; legacy choice 2)
     character(len=16) :: routing = 'outlet'
+    !> 'original'  : runoff coefficient C*(SM/porosity)**alpha
+    !> 'antecedent': high-flow scheme with parameters m7, m8 (docs/science-roadmap.md, package 6)
+    character(len=16) :: runoff_scheme = 'original'
     logical :: legacy_compat = .false.
     logical :: quiet = .false.
     logical :: write_uh = .false.   !< write the unit hydrographs (uh_cell.txt, uh_river.txt)
@@ -63,18 +66,20 @@ contains
 
     character(len=MAX_PATH) :: grid_dir, precip_file, pet_file, temp_file, obs_discharge_file, output_dir
     character(len=128) :: title
-    character(len=16) :: routing
+    character(len=16) :: routing, runoff_scheme
     real(dp) :: dt_hours
     logical :: legacy_compat, quiet, write_uh
     real(dp) :: ki, kg, k_ss, k_ep, g0, g_max, t0, k_snow, k_rain, k_run, p_max, gws_exp
+    real(dp) :: m7, m8, cpe_reset_hours
     character(len=24) :: map_var(MAX_MAPS)
     integer(i8) :: map_start(MAX_MAPS), map_end(MAX_MAPS)
     integer :: unit, ios, i, k, nseq(5)
     character(len=256) :: msg
 
     namelist /run/ title, grid_dir, precip_file, pet_file, temp_file, obs_discharge_file, &
-      output_dir, dt_hours, routing, legacy_compat, quiet, write_uh
-    namelist /parameters/ ki, kg, k_ss, k_ep, g0, g_max, t0, k_snow, k_rain, k_run, p_max, gws_exp
+      output_dir, dt_hours, routing, runoff_scheme, legacy_compat, quiet, write_uh
+    namelist /parameters/ ki, kg, k_ss, k_ep, g0, g_max, t0, k_snow, k_rain, k_run, p_max, gws_exp, &
+      m7, m8, cpe_reset_hours
     namelist /maps/ map_var, map_start, map_end
 
     if (.not. file_exists(path)) call fail('configuration file not found: '//trim(path))
@@ -82,14 +87,14 @@ contains
 
     title = cfg%title; grid_dir = cfg%grid_dir; precip_file = ''; pet_file = ''; temp_file = ''
     obs_discharge_file = ''; output_dir = cfg%output_dir; dt_hours = cfg%dt_hours
-    routing = cfg%routing; legacy_compat = .false.; quiet = .false.; write_uh = .false.
+    routing = cfg%routing; runoff_scheme = cfg%runoff_scheme; legacy_compat = .false.; quiet = .false.; write_uh = .false.
     read (unit, nml=run, iostat=ios, iomsg=msg)
     if (ios /= 0) call fail('in &run of '//trim(path)//': '//trim(msg))
 
     associate (p => cfg%params)
       ki = p%ki; kg = p%kg; k_ss = p%k_ss; k_ep = p%k_ep; g0 = p%g0; g_max = p%g_max
       t0 = p%t0; k_snow = p%k_snow; k_rain = p%k_rain; k_run = p%k_run; p_max = p%p_max
-      gws_exp = p%gws_exp
+      gws_exp = p%gws_exp; m7 = p%m7; m8 = p%m8; cpe_reset_hours = p%cpe_reset_hours
     end associate
     rewind (unit)
     read (unit, nml=parameters, iostat=ios, iomsg=msg)
@@ -105,7 +110,9 @@ contains
     cfg%pet_file = pet_file; cfg%temp_file = temp_file; cfg%obs_discharge_file = obs_discharge_file
     cfg%output_dir = output_dir; cfg%dt_hours = dt_hours; cfg%routing = routing
     cfg%legacy_compat = legacy_compat; cfg%quiet = quiet; cfg%write_uh = write_uh
-    cfg%params = global_params_t(ki, kg, k_ss, k_ep, g0, g_max, t0, k_snow, k_rain, k_run, p_max, gws_exp)
+    cfg%runoff_scheme = runoff_scheme
+    cfg%params = global_params_t(ki, kg, k_ss, k_ep, g0, g_max, t0, k_snow, k_rain, k_run, p_max, gws_exp, &
+      runoff_scheme == 'antecedent', m7, m8, cpe_reset_hours)
 
     ! ---- validation -------------------------------------------------------------
     if (len_trim(precip_file) == 0) call fail('&run: precip_file is required')
@@ -118,6 +125,14 @@ contains
       call fail('&run: temp_file is required when k_snow >= 0 (snow enabled)')
     if (p_max <= 0.0_dp) call fail('&parameters: p_max must be > 0')
     if (g_max <= 0.0_dp) call fail('&parameters: g_max must be > 0')
+    if (runoff_scheme /= 'original' .and. runoff_scheme /= 'antecedent') &
+      call fail("&run: runoff_scheme must be 'original' or 'antecedent'")
+    if (runoff_scheme == 'antecedent') then
+      if (legacy_compat) call fail("&run: runoff_scheme = 'antecedent' cannot be used with legacy_compat")
+      if (m7 < 0.0_dp) call fail('&parameters: m7 >= 0 is required with the antecedent runoff scheme')
+      if (m8 <= 0.0_dp) call fail('&parameters: m8 > 0 is required with the antecedent runoff scheme')
+      if (cpe_reset_hours <= 0.0_dp) call fail('&parameters: cpe_reset_hours must be > 0')
+    end if
 
     nseq = 0
     do i = 1, MAX_MAPS

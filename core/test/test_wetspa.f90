@@ -12,6 +12,10 @@ program test_wetspa
   call test_no_percolation_below_field_capacity()
   call test_drainage_stops_at_field_capacity()
   call test_saturation_excess()
+  call test_antecedent_below_threshold_is_original()
+  call test_antecedent_high_intensity()
+  call test_antecedent_reset_after_dry_period()
+  call test_antecedent_water_balance()
   call test_snow_accumulates_below_threshold()
   call test_iuh_shape()
   call test_cell_uh_normalised()
@@ -76,6 +80,95 @@ contains
     end do
     call check(err_max < 1.0e-9_dp, 'cell water balance closes')
   end subroutine test_water_balance_closes
+
+  function antecedent(m7, m8) result(gp)
+    real(dp), intent(in) :: m7, m8
+    type(global_params_t) :: gp
+    gp = global_params_t(ki=2.0_dp, k_run=3.0_dp, p_max=100.0_dp)
+    gp%antecedent_runoff = .true.; gp%m7 = m7; gp%m8 = m8; gp%cpe_reset_hours = 24.0_dp
+  end function antecedent
+
+  subroutine test_antecedent_below_threshold_is_original()
+    type(global_params_t) :: g0, g1
+    type(cell_state_t) :: s0, s1
+    type(cell_fluxes_t) :: f0, f1
+    type(nan_memory_t) :: m0, m1
+    real(dp) :: rain, diff
+    integer :: i
+    g0 = global_params_t(ki=2.0_dp, k_run=3.0_dp, p_max=100.0_dp)
+    g1 = antecedent(1.0e9_dp, 5.0_dp)   ! threshold never reached
+    s0 = cell_state_t(soil_moisture=140.0_dp); s1 = s0
+    diff = 0.0_dp
+    do i = 1, 200
+      rain = merge(30.0_dp*mod(i, 5), 0.0_dp, mod(i, 2) == 0)
+      call cell_step(g0, loam(), 24.0_dp, 100, rain, 3.0_dp, 10.0_dp, s0, f0, .false., m0)
+      call cell_step(g1, loam(), 24.0_dp, 100, rain, 3.0_dp, 10.0_dp, s1, f1, .false., m1)
+      diff = max(diff, abs(f0%surface_runoff - f1%surface_runoff), abs(s0%soil_moisture - s1%soil_moisture))
+    end do
+    call check(diff == 0.0_dp, 'antecedent scheme below m7 equals the original scheme')
+  end subroutine test_antecedent_below_threshold_is_original
+
+  subroutine test_antecedent_high_intensity()
+    type(global_params_t) :: gp
+    type(cell_params_t) :: p
+    type(cell_state_t) :: st, st0
+    type(cell_fluxes_t) :: fx, fx0
+    type(nan_memory_t) :: memo
+    p = loam(); p%depression = 0.0_dp
+    gp = antecedent(10.0_dp, 5.0_dp)
+    st = cell_state_t(soil_moisture=150.0_dp, cpe=50.0_dp); st0 = st
+    ! 240 mm in 24 h = 10 mm/h: C = 1 - exp(-10/5)
+    call cell_step(gp, p, 24.0_dp, 100, 240.0_dp, 0.0_dp, 10.0_dp, st, fx, .false., memo)
+    call check(abs(fx%surface_runoff/fx%net_rain - (1.0_dp - exp(-2.0_dp))) < 1e-12_dp, &
+               'antecedent runoff coefficient 1 - exp(-PI/m8)')
+    call check(st%cpe > 50.0_dp, 'CPe accumulates rainfall excess')
+    call cell_step(global_params_t(ki=2.0_dp, k_run=3.0_dp, p_max=100.0_dp), p, 24.0_dp, 100, 240.0_dp, &
+                   0.0_dp, 10.0_dp, st0, fx0, .false., memo)
+    call check(fx%surface_runoff > fx0%surface_runoff, 'antecedent scheme exceeds the potential-coefficient ceiling')
+  end subroutine test_antecedent_high_intensity
+
+  subroutine test_antecedent_reset_after_dry_period()
+    type(global_params_t) :: gp
+    type(cell_state_t) :: st
+    type(cell_fluxes_t) :: fx
+    type(nan_memory_t) :: memo
+    integer :: i
+    gp = antecedent(10.0_dp, 5.0_dp)
+    st = cell_state_t(soil_moisture=140.0_dp, cpe=50.0_dp)
+    do i = 1, 23
+      call cell_step(gp, loam(), 1.0_dp, 100, 0.0_dp, 0.1_dp, 10.0_dp, st, fx, .false., memo)
+    end do
+    call check(st%cpe == 50.0_dp, 'CPe kept during the first 23 dry hours')
+    call cell_step(gp, loam(), 1.0_dp, 100, 0.0_dp, 0.1_dp, 10.0_dp, st, fx, .false., memo)
+    call check(st%cpe == 0.0_dp, 'CPe emptied after cpe_reset_hours dry hours')
+    st%cpe = 50.0_dp; st%dry_hours = 0.0_dp
+    do i = 1, 30
+      call cell_step(gp, loam(), 1.0_dp, 100, merge(0.5_dp, 0.0_dp, mod(i, 20) == 0), 0.1_dp, 10.0_dp, &
+                     st, fx, .false., memo)
+    end do
+    call check(st%cpe >= 50.0_dp, 'rain restarts the dry-period count')
+  end subroutine test_antecedent_reset_after_dry_period
+
+  subroutine test_antecedent_water_balance()
+    type(global_params_t) :: gp
+    type(cell_state_t) :: st
+    type(cell_fluxes_t) :: fx
+    type(nan_memory_t) :: memo
+    real(dp) :: s0, s1, rain, out, err_max
+    integer :: i
+    gp = antecedent(5.0_dp, 4.0_dp)
+    st = cell_state_t(soil_moisture=140.0_dp)
+    err_max = 0.0_dp
+    do i = 1, 400
+      rain = merge(25.0_dp*mod(i, 7), 0.0_dp, mod(i, 3) == 0)
+      s0 = st%interception + st%depression + st%soil_moisture
+      call cell_step(gp, loam(), 24.0_dp, mod(i, 365) + 1, rain, 3.0_dp, 10.0_dp, st, fx, .false., memo)
+      s1 = st%interception + st%depression + st%soil_moisture
+      out = fx%actual_et + fx%surface_runoff + fx%percolation + fx%interflow
+      err_max = max(err_max, abs((s1 - s0) - (rain - out)))
+    end do
+    call check(err_max < 1.0e-9_dp, 'water balance closes with the antecedent scheme')
+  end subroutine test_antecedent_water_balance
 
   subroutine test_no_percolation_below_field_capacity()
     type(cell_state_t) :: st
