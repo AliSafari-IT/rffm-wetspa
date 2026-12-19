@@ -70,6 +70,7 @@ docker build -t rffm-wetspa . && docker run --rm -v "$PWD/demo:/data" rffm-wetsp
 * [docs/architecture.md](docs/architecture.md): processes, code layout, data flow, how to extend the model.
 * [docs/io-spec.md](docs/io-spec.md): configuration, input grids and tables, outputs (the contract with the platform).
 * [docs/legacy-review.md](docs/legacy-review.md): review of the original code and the defects found.
+* [docs/benchmarks.md](docs/benchmarks.md): run time and fit on a full-size test basin.
 * [python/README.md](python/README.md): the Python API.
 
 ## Development
