@@ -150,3 +150,52 @@ def test_imperviousness_grid(tmp_path, wetspa_bin):
     _write_like(ws, cfg.grid_dir / "imperviousness.asc", 50)
     with pytest.raises(Exception, match="fractions 0-1"):
         run(cfg.model_copy(update={"output_dir": tmp_path / "pct"}), executable=wetspa_bin)
+
+
+@pytest.mark.parametrize("dt,routing,snow", [(24, "river", False), (1, "outlet", True)])
+def test_semi_distributed(tmp_path, wetspa_bin, dt, routing, snow):
+    """One store per subbasin: same water, the same subbasin maps, close to distributed."""
+    basin = make_basin(tmp_path, nsteps=240, dt_hours=dt, snow=snow)
+    base = basin.config.model_copy(update={"routing": routing})
+    dist = run(base.model_copy(update={"output_dir": tmp_path / "dist"}), executable=wetspa_bin)
+    semi = run(
+        base.model_copy(update={"output_dir": tmp_path / "semi", "model": "semi"}),
+        executable=wetspa_bin,
+    )
+    assert semi.summary["model"] == "semi" and dist.summary["model"] == "distributed"
+
+    q = semi.discharge["q_m3s"]
+    assert all(math.isfinite(v) and v >= 0 for v in q) and max(q) > 0
+    # rain is the same catchment average; discharge volume within a few percent
+    assert sum(semi.balance["rain_mm"]) == pytest.approx(sum(dist.balance["rain_mm"]), rel=1e-6)
+    assert sum(q) == pytest.approx(sum(dist.discharge["q_m3s"]), rel=0.05)
+    assert metrics.nse(q, dist.discharge["q_m3s"]) > 0.9
+
+    # maps: every cell of the catchment, one value per subbasin
+    ws = read_grid(basin.config.grid_dir / "watershed.asc")
+    for name in ("moisture_1.asc", "runoff_1.asc"):
+        m = read_grid(semi.output_dir / "maps" / name)
+        d = read_grid(dist.output_dir / "maps" / name)
+        assert len(m.valid()) == len(d.valid())
+        per_sub: dict[int, set[float]] = {}
+        for r, row in enumerate(m.values):
+            for c, v in enumerate(row):
+                if v != m.nodata:
+                    per_sub.setdefault(int(ws.values[r][c]), set()).add(v)
+        assert len(per_sub) == 3 and all(len(v) == 1 for v in per_sub.values())
+
+
+def test_semi_distributed_gauges(tmp_path, wetspa_bin):
+    basin = make_basin(tmp_path, nsteps=240, dt_hours=24, layout="nested")
+    res = run(basin.config.model_copy(update={"maps": [], "model": "semi"}), executable=wetspa_bin)
+    vol = {name: sum(s["q_m3s"]) for name, s in res.gauges.items()}
+    assert 0 < vol["west"] < vol["outlet"] and 0 < vol["east"] < vol["outlet"]
+    assert vol["outlet"] == pytest.approx(sum(res.discharge["q_m3s"]), rel=0.01)
+
+
+def test_semi_distributed_legacy(tmp_path, wetspa_bin):
+    basin = make_basin(tmp_path, nsteps=200, dt_hours=24)
+    cfg = basin.config.model_copy(update={"maps": [], "model": "semi", "legacy_compat": True})
+    res = run(cfg, executable=wetspa_bin)
+    assert res.summary["model"] == "semi" and res.summary["legacy_compat"]
+    assert max(res.discharge["q_m3s"]) > 0

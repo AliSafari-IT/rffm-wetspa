@@ -141,7 +141,7 @@ contains
     write (unit, '(a)') '{'
     write (unit, '(3a)') '  "model": "wetspa", "version": "', model_version, '",'
     write (unit, '(3a)') '  "title": "', trim(cfg%title), '",'
-    write (unit, '(a,i0,a,i0,a,i0,a)') '  "cells": ', cells%n, ', "subbasins": ', nsubs, ', "time_steps": ', nr, ','
+    write (unit, '(a,i0,a,i0,a,i0,a)') '  "cells": ', nint(sum(cells%w)), ', "subbasins": ', nsubs, ', "time_steps": ', nr, ','
     write (unit, '(3a)') '  "model": "', trim(cfg%model), '",'
     write (unit, '(a,i0,5a)') '  "dt_hours": ', cfg%dt, ', "routing": "', trim(cfg%routing), &
       '", "runoff_scheme": "', trim(cfg%runoff_scheme), '",'

@@ -96,3 +96,27 @@ def test_gauge_obs_path_resolved(tmp_path: Path):
     )
     cfg = WetSpaConfig.load(tmp_path / "cfg.json")
     assert cfg.gauges[0].obs_file == tmp_path / "obs" / "q.txt"
+
+
+def test_semi_distributed_model():
+    from datetime import datetime
+
+    from rffm_wetspa.config import Gauge, MapRequest
+
+    assert "model = 'distributed'" in make().to_namelist()
+    assert "model = 'semi'" in make(model="semi").to_namelist()
+    make(model="semi", routing="river", gauges=[Gauge(name="a", subbasin=1)])
+    with pytest.raises(ValidationError, match="no gauges or maps"):
+        make(
+            model="semi", legacy_compat=True, routing="river", gauges=[Gauge(name="a", subbasin=1)]
+        )
+    with pytest.raises(ValidationError, match="no gauges or maps"):
+        make(
+            model="semi",
+            legacy_compat=True,
+            maps=[
+                MapRequest(variable="runoff", start=datetime(2001, 1, 1), end=datetime(2001, 2, 1))
+            ],
+        )
+    with pytest.raises(ValidationError):
+        make(model="lumped")
