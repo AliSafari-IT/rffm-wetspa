@@ -21,14 +21,14 @@ Symbols: the papers call the global parameters m1…m6; in the code they are
 |---|---|---|---|---|
 | 1 | Evaluation statistics (MB, rmod, NSL, NSH, AM and its categories, Durbin–Watson) | [J1] §3, [J2] Eq. 10–15 | – | **Done** (`rffm_wetspa.metrics`) |
 | 2 | Outputs at several gauges (parent basin and interior points) | [J2], [T] ch. 3 | – | Issue #6 |
-| 3 | Event-based evaluation (peak size, peak timing, event volume) | [S], legacy `VMM_Evaluation_2018AM` | 1 | Planned |
+| 3 | Event-based evaluation (peak size, peak timing, event volume) | [S], legacy `VMM_Evaluation_2018AM` | 1 | Issue #12 |
 | 4 | Calibration: Box-Cox + ARIMA error model, multi-start search | [T] ch. 4 | 1 | Issue #4 |
-| 5 | Predictive uncertainty (low, medium and high flows, largest peak) | [T] ch. 4.4 | 4 | Planned |
-| 6 | Runoff coefficient for high flows (antecedent effective rainfall) | [T] Eq. 4.14, [J2] Eq. 3 | – | Planned |
-| 7 | Per-subbasin baseflow recession from Boussinesq | [T] ch. 5, [J2] Eq. 4–9 | 2 | Planned |
-| 8 | DMIP2 Oklahoma testbed: data, set-up, reproduction targets | [J1], [J2], [S] | 2, data pipeline | Planned |
-| 9 | Nested-basin validation: calibrate parent, predict interior points as ungauged | [J2] | 2, 4, 8 | Planned |
-| 10 | Benchmarks against lumped models | [S] | 3, 8 | Planned |
+| 5 | Predictive uncertainty (low, medium and high flows, largest peak) | [T] ch. 4.4 | 4 | Issue #13 |
+| 6 | Runoff coefficient for high flows (antecedent effective rainfall) | [T] Eq. 4.14, [J2] Eq. 3 | – | Issue #8 |
+| 7 | Per-subbasin baseflow recession from Boussinesq | [T] ch. 5, [J2] Eq. 4–9 | 2 | Issue #9 |
+| 8 | DMIP2 Oklahoma testbed: data, set-up, reproduction targets | [J1], [J2], [S] | 2, data pipeline | Issue #10, data-pipeline #7 |
+| 9 | Nested-basin validation: calibrate parent, predict interior points as ungauged | [J2] | 2, 4, 8 | Issue #11 |
+| 10 | Benchmarks against lumped models | [S] | 3, 8 | Issue #14 |
 
 Suggested order: 2 → 4 → 8 → 6 and 7 (each tested on 8) → 9 → 3, 5, 10. Packages 6 and 7
 change the model, so each is a new switch whose default stays the current behaviour
