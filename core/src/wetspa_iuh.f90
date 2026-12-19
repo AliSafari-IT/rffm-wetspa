@@ -344,6 +344,11 @@ contains
             agg(k) = agg(k)/uh_sum
           end do
           call append_uh(uh, nc, 0, maxt/dt, agg, legacy, pos)
+          ! Legacy reused minT0/maxT0 for the aggregated range, and they carry over into
+          ! the next cell's start and end search when it finds none: a cell whose
+          ! ordinates all stay above the edge threshold is then cut at maxt/dt hours.
+          ! The daily cell IUH hides it, the subbasin IUH (hourly sums) does not.
+          min_t0 = 0; max_t0 = maxt/dt
         else
           do l = mint, maxt
             agg(l) = buf(l)
