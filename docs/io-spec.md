@@ -32,6 +32,7 @@ executable. Relative paths in a JSON file are relative to that file.
 |---|---|
 | `dt_hours` | Model time step, whole hours ≥ 1; must match the station tables |
 | `routing` | `outlet`: cell IUH straight to the outlet. `river`: cell IUH to the subbasin river, then river IUH |
+| `runoff_scheme` | `original` (default): C·(θ/θs)^α. `antecedent`: once the antecedent effective rainfall CPe exceeds `m7`, pervious cells use 1 − exp(−PI/`m8`), PI in mm/h (science-roadmap.md, package 6). Not allowed with `legacy_compat` |
 | `legacy_compat` | Reproduce the legacy model exactly (see legacy-review.md) |
 | `write_uh` | Also write `uh_cell.txt` and `uh_river.txt` |
 | `quiet` | No progress messages on stdout |
@@ -53,6 +54,9 @@ executable. Relative paths in a JSON file are relative to that file.
 | `k_run` | - | Runoff exponent at low rainfall intensity | 1 – 5 |
 | `p_max` | mm/step | Intensity at which the exponent reaches 1 | 10 – 500 |
 | `gws_exp` | - | Groundwater outflow exponent (1 = linear reservoir) | 1 – 2 |
+| `m7` | mm | CPe threshold, `antecedent` scheme only (required there) | 1 – 5 |
+| `m8` | mm/h | Rainfall-intensity scaling, `antecedent` scheme only (required there) | 0.02 – 500 |
+| `cpe_reset_hours` | h | CPe is emptied after this many hours without rain | 24 (default) |
 
 ## Grids
 
@@ -92,7 +96,7 @@ steps; the other tables must have at least as many rows.
 | `discharge.csv` | `time, rain_mm, qs_m3s, qi_m3s, qg_m3s, q_m3s[, q_obs_m3s][, temp_c]`: catchment rainfall and outlet discharge (surface runoff, interflow, groundwater, total) |
 | `balance.csv` | `time, rain_mm, interception_mm, soil_moisture_mm, infiltration_mm, et_mm, percolation_mm, surface_runoff_mm, interflow_mm, groundwater_flow_mm, total_runoff_mm, groundwater_storage_mm[, temp_c]`: catchment averages per step (storages are states) |
 | `maps/<variable>_<n>.asc` | Requested maps, numbered per variable in configuration order |
-| `run.json` | Model version, cells, subbasins, steps, routing, mode, NaN replacements, runtime |
+| `run.json` | Model version, cells, subbasins, steps, routing, runoff scheme, mode, NaN replacements, runtime |
 | `uh_cell.txt`, `uh_river.txt` | Unit hydrographs (`write_uh`) |
 | `config.nml`, `wetspa.log` | Exact configuration used and the console log (Python runner) |
 

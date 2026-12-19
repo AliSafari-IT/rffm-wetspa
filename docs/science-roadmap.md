@@ -24,7 +24,7 @@ Symbols: the papers call the global parameters m1…m6; in the code they are
 | 3 | Event-based evaluation (peak size, peak timing, event volume) | [S], legacy `VMM_Evaluation_2018AM` | 1 | Issue #12 |
 | 4 | Calibration: Box-Cox + ARIMA error model, multi-start search | [T] ch. 4 | 1 | Issue #4 |
 | 5 | Predictive uncertainty (low, medium and high flows, largest peak) | [T] ch. 4.4 | 4 | Issue #13 |
-| 6 | Runoff coefficient for high flows (antecedent effective rainfall) | [T] Eq. 4.14, [J2] Eq. 3 | – | Issue #8 |
+| 6 | Runoff coefficient for high flows (antecedent effective rainfall) | [T] Eq. 4.14, [J2] Eq. 3 | – | **Implemented** (`runoff_scheme = 'antecedent'`); to be evaluated on DMIP2, #8 |
 | 7 | Per-subbasin baseflow recession from Boussinesq | [T] ch. 5, [J2] Eq. 4–9 | 2 | Issue #9 |
 | 8 | DMIP2 Oklahoma testbed: data, set-up, reproduction targets | [J1], [J2], [S] | 2, data pipeline | Issue #10, data-pipeline #7 |
 | 9 | Nested-basin validation: calibrate parent, predict interior points as ungauged | [J2] | 2, 4, 8 | Issue #11 |
@@ -138,6 +138,11 @@ Implementation:
 * new per-cell state `cpe`;
 * unit tests: the scheme is identical to the original below m7, C_at → 1 for intense
   rain, and the water balance still closes.
+
+**Status:** implemented as described below. CPe accumulates the rainfall excess of each
+cell (surface water after interception, evaporation and infiltration, before depression
+storage). The scheme applies to pervious cells only: impervious and no-soil cells keep a
+coefficient of 1. It still needs evaluation on DMIP2 (package 8).
 
 **Reset between events (decided 2026-12-19):** CPe is emptied once it has not rained for
 `cpe_reset_hours` hours (default 24 h, configurable). The papers do not specify a reset.
