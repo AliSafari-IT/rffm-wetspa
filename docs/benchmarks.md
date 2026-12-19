@@ -18,31 +18,41 @@ this repository.
 
 Release build (gfortran 14, `-O2`), one core of a laptop CPU, in Docker:
 
-| Mode | Wall time | Per cell-step |
-|---|---|---|
-| corrected | 600 s (10.0 min) | 75 ns |
+| Mode | Maps | Wall time | Per cell-step |
+|---|---|---|---|
+| corrected | 5 maps | 600 s (10.0 min) | 75 ns |
+| legacy-compatible | none | 474 s (7.9 min) | 59 ns |
 
 The run is serial: issue #5 tracks OpenMP parallelisation of the cell loop.
 
-### Water balance and fit (corrected mode)
+### Water balance and fit
 
-Mean annual values over the catchment:
+Mean annual values over the catchment (mm/yr):
 
-| Term | mm/yr |
-|---|---|
-| Rainfall | 697.8 |
-| Evapotranspiration | 475.4 |
-| Surface runoff | 157.6 |
-| Interflow | 2.9 |
-| Groundwater flow | 66.7 |
-| **Simulated discharge** (12.94 m³/s) | 227 |
-| **Observed discharge** (9.04 m³/s) | 158 |
+| Term | corrected | legacy-compatible |
+|---|---|---|
+| Rainfall | 697.8 | 697.8 |
+| Evapotranspiration | 475.4 | 463.9 |
+| Surface runoff | 157.6 | 155.9 |
+| Interflow | 2.9 | 3.0 |
+| Groundwater flow | 66.7 | 79.0 |
+| **Simulated discharge** | 227 (12.94 m³/s) | 238 (13.55 m³/s) |
+| **Observed discharge** | 158 (9.04 m³/s) | 158 |
 
-Against observed daily discharge at the outlet: NSE −0.12, log-NSE 0.02, KGE 0.29,
-PBIAS +43 %.
+Against observed daily discharge at the outlet:
 
-The legacy parameter set does not fit in corrected mode: it overestimates volume,
-mainly through surface runoff. Recalibration is tracked in issue #4.
+| Metric | corrected | legacy-compatible |
+|---|---|---|
+| NSE | −0.12 | −0.17 |
+| log-NSE | 0.02 | 0.02 |
+| KGE | 0.29 | 0.25 |
+| PBIAS | +43 % | +50 % |
+
+The parameter set in `input.txt` does not reproduce the observed discharge in either
+mode. It overestimates volume, mainly through surface runoff, so the poor fit is not
+caused by the corrections. The set was probably calibrated with an older model version
+or different inputs (its 11-parameter format predates `GWS_Exp`). The basin needs
+recalibration, tracked in issue #4.
 
 ### Reproduce
 
