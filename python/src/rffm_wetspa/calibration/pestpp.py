@@ -130,27 +130,32 @@ def _outputs(
 
 
 def forward_run(directory: str | Path = ".") -> None:
-    """The model run PEST++ calls: params.txt in, sim.txt out (one value per line)."""
+    """The model run PEST++ calls: params.txt in, sim.txt out (one value per line).
+
+    Any failure is logged to forward_run.log (with its traceback) and reported to PEST++
+    as a failed run: sim.txt then holds a large value for every output."""
+    import traceback
+
     from rffm_wetspa.calibration.calibrate import WetSpaSimulator
 
     here = Path(directory).resolve()
     settings = _Settings.load(here / "settings.json")
-    values: dict[str, float] = {}
-    for line in (here / "params.txt").read_text().splitlines():
-        if line.strip():
-            name, val = line.split()
-            values[name] = float(val)
-    cfg = WetSpaConfig.load(settings.config)
-    sim = WetSpaSimulator(cfg, settings.target, workdir=here / "runs")
     try:
+        values: dict[str, float] = {}
+        for line in (here / "params.txt").read_text().splitlines():
+            if line.strip():
+                name, val = line.split()
+                values[name] = float(val)
+        cfg = WetSpaConfig.load(settings.config)
+        sim = WetSpaSimulator(cfg, settings.target, workdir=here / "runs")
         times, q, obs = sim({k: values[k] for k in settings.model_parameters})
         out, _ = _outputs(settings, times, q, obs, [values[k] for k in settings.extra_parameters])
         if len(out) != settings.n_obs:
             raise WetSpaError(f"expected {settings.n_obs} outputs, got {len(out)}")
-    except (WetSpaError, ValueError, KeyError) as exc:
+    except Exception as exc:  # noqa: BLE001 - every failure becomes a failed PEST++ run
         print(f"rffm forward run failed: {exc}", file=sys.stderr)
         with open(here / "forward_run.log", "a") as fh:
-            fh.write(f"{exc}\n")
+            fh.write(f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}\n")
         out = [FAILED] * settings.n_obs
     (here / "sim.txt").write_text("".join(f"{v:.10e}\n" for v in out))
 
