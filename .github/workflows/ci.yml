@@ -89,6 +89,11 @@ jobs:
         env:
           RFFM_WETSPA_BIN: ${{ github.workspace }}/bin/wetspa
         run: pytest -v tests/test_pestpp.py
+      - name: PEST++ run records (on failure)
+        if: failure()
+        run: |
+          for f in $(find /tmp/pytest-of-* -name "*.rec" | head -3); do echo "== $f"; tail -60 "$f"; done
+          for f in $(find /tmp/pytest-of-* -name "forward_run.log" -o -name "*.log" -path "*run0*" | head -5); do echo "== $f"; tail -20 "$f"; done
 
   regression:
     name: Regression against the legacy model

@@ -149,6 +149,8 @@ def forward_run(directory: str | Path = ".") -> None:
             raise WetSpaError(f"expected {settings.n_obs} outputs, got {len(out)}")
     except (WetSpaError, ValueError, KeyError) as exc:
         print(f"rffm forward run failed: {exc}", file=sys.stderr)
+        with open(here / "forward_run.log", "a") as fh:
+            fh.write(f"{exc}\n")
         out = [FAILED] * settings.n_obs
     (here / "sim.txt").write_text("".join(f"{v:.10e}\n" for v in out))
 
@@ -351,6 +353,9 @@ def _run_pestpp(
         )
         if proc.returncode != 0:
             tail = " | ".join(proc.stdout.strip().splitlines()[-8:])
+            log = master / "forward_run.log"
+            if log.exists():
+                tail += " | forward run: " + " | ".join(log.read_text().splitlines()[-3:])
             raise WetSpaError(f"{Path(exe).name} {pst_name} failed: {tail}")
         return master
     pyemu.os_utils.start_workers(
@@ -452,7 +457,7 @@ def run_ies(
     pst.control_data.noptmax = iterations
     pst.pestpp_options["ies_num_reals"] = realizations
     if seed is not None:
-        pst.pestpp_options["ies_random_seed"] = seed
+        pst.pestpp_options["random_seed"] = seed
     case = "ies"
     pst.write(str(setup.directory / f"{case}.pst"), version=2)
     run_dir = _run_pestpp(
