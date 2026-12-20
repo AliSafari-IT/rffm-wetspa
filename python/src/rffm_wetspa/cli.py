@@ -1,4 +1,4 @@
-"""Command line: `rffm-wetspa run|import-legacy|synthetic|evaluate|calibrate`."""
+"""Command line: `rffm-wetspa run|import-legacy|synthetic|evaluate|calibrate|pestpp`."""
 
 from __future__ import annotations
 
@@ -119,6 +119,49 @@ def _calibrate(args: argparse.Namespace) -> dict:
     return report
 
 
+def _pestpp(args: argparse.Namespace) -> dict:
+    from rffm_wetspa.calibration import pestpp
+
+    cfg = WetSpaConfig.load(args.config)
+    if args.model:
+        cfg = cfg.model_copy(update={"model": args.model})
+    names = [n.strip() for n in args.params.split(",") if n.strip()]
+    specs = cal.parameter_specs(names, _ranges(args.range), cfg.parameters)
+    p, d, q = (int(v) for v in args.arima.split(","))
+    if args.objective in ("boxcox", "boxcox_arima"):
+        lam = args.lam
+        if lam is None:  # ML estimate from the residuals of the starting parameters
+            times, sim, obs = cal.WetSpaSimulator(cfg, args.target)(
+                {s.name: s.start for s in specs}
+            )
+            per = _period(args.calibration)
+            keep = [i for i, t in enumerate(times) if per is None or per[0] <= t <= per[1]]
+            lam = cal.boxcox_lambda([sim[i] for i in keep], [obs[i] for i in keep], args.offset)
+        objective: cal.Objective | str = cal.Objective(args.objective, lam, args.offset, (p, d, q))
+    else:
+        objective = args.objective
+    setup = pestpp.build_pest_setup(
+        cfg, specs, args.directory, objective, _period(args.calibration), args.target, args.noptmax
+    )
+    print(f"wrote {setup.pst} ({len(setup.specs)} parameters, {setup.n_obs} observations)")
+    if args.mode == "setup":
+        return {"pst": str(setup.pst)}
+    if args.mode == "glm":
+        res = pestpp.run_glm(setup, args.starts, args.sampler, args.seed, args.workers)
+    else:
+        res = pestpp.run_ies(setup, args.reals, args.noptmax, args.workers, seed=args.seed)
+    report = res.to_dict()
+    args.output.write_text(json.dumps(report, indent=2, default=str) + "\n")
+    print(json.dumps(report, indent=2, default=str))
+    if args.mode == "glm" and args.save_config:
+        params = {k: v for k, v in res.best.parameters.items() if k in names}
+        cfg.model_copy(update={"parameters": cfg.parameters.model_copy(update=params)}).save(
+            args.save_config
+        )
+        print(f"wrote {args.save_config}")
+    return report
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="rffm-wetspa", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -169,6 +212,31 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-o", "--output", type=Path, default=Path("calibration.json"))
     p.add_argument("--save-config", type=Path, help="write the config with the best parameters")
 
+    p = sub.add_parser(
+        "pestpp",
+        help="calibrate with PEST++: multi-start pestpp-glm or pestpp-ies (needs [pestpp])",
+    )
+    p.add_argument("config", type=Path)
+    p.add_argument("--mode", choices=["setup", "glm", "ies"], default="glm")
+    p.add_argument("--directory", type=Path, default=Path("pestpp"), help="new, empty folder")
+    p.add_argument("--objective", choices=["sse", "log", "boxcox", "boxcox_arima"], default="sse")
+    p.add_argument("--params", default=",".join(cal.DEFAULT_PARAMETERS))
+    p.add_argument("--range", action="append", metavar="NAME=LOWER:UPPER")
+    p.add_argument("--model", choices=["semi", "distributed"], help="override config.model")
+    p.add_argument("--target", default="outlet", help="'outlet' or a gauge name")
+    p.add_argument("--calibration", metavar="START..END")
+    p.add_argument("--lambda", dest="lam", type=float, help="Box-Cox lambda (default: estimate)")
+    p.add_argument("--offset", type=float, default=0.0)
+    p.add_argument("--arima", default="2,1,0", metavar="P,D,Q")
+    p.add_argument("--starts", type=int, default=4, help="glm: number of starting points")
+    p.add_argument("--sampler", choices=["sobol", "lhs"], default="sobol")
+    p.add_argument("--reals", type=int, default=50, help="ies: ensemble size")
+    p.add_argument("--noptmax", type=int, default=20, help="iteration limit (ies: iterations)")
+    p.add_argument("--workers", type=int, default=1, help="> 1: PANTHER workers on this machine")
+    p.add_argument("--seed", type=int)
+    p.add_argument("-o", "--output", type=Path, default=Path("pestpp.json"))
+    p.add_argument("--save-config", type=Path, help="glm: write the config with the best values")
+
     args = ap.parse_args(argv)
     try:
         if args.cmd == "run":
@@ -194,7 +262,9 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(_evaluate(args.discharge), indent=2))
         elif args.cmd == "calibrate":
             _calibrate(args)
-    except (WetSpaError, FileNotFoundError, ValueError) as exc:
+        elif args.cmd == "pestpp":
+            _pestpp(args)
+    except (WetSpaError, FileNotFoundError, ValueError, ImportError) as exc:
         print(f"rffm-wetspa: error: {exc}", file=sys.stderr)
         return 2
     return 0

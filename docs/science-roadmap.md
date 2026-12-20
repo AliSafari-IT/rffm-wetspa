@@ -96,7 +96,8 @@ Gauss–Marquardt–Levenberg search with random multi-start, DDS, SCE-UA, diffe
 evolution and Latin hypercube sampling as alternatives that can be compared at the same
 budget, parallel runs, and a report with confidence intervals, sensitivities, λ, φ,
 Durbin–Watson and the metrics of the calibration and validation periods. It needs no
-NumPy or SciPy. Still open: an exporter to PEST/PEST++ control files.
+NumPy or SciPy. The same problem also runs with PEST++ (pestpp-glm from Sobol or Latin
+hypercube starts, PANTHER workers, pestpp-ies) through pyEMU.
 
 ## 5. Predictive uncertainty ([T] §4.4)
 

@@ -15,7 +15,7 @@ runs.
 
 | `--method` | Algorithm | Search | Notes |
 |---|---|---|---|
-| `gml` | Gauss–Marquardt–Levenberg, the method of PEST | local | Least-squares objectives only. Jacobian by forward differences (1 % of each range, PEST's `derinc`), three Marquardt λ values tried per iteration. `--starts N` restarts from random points and keeps the best, like the PD_MS2 driver used in [T] |
+| `gml` | Gauss–Marquardt–Levenberg, the method of PEST | local | Least-squares objectives only. Jacobian by forward differences (1 % of each range, PEST's `derinc`), three Marquardt λ values tried per iteration. `--starts N` restarts from random points and keeps the best (the thesis used PEST's PD_MS2 driver for this; the PEST++ route below uses Sobol or Latin hypercube starts) |
 | `dds` | Dynamically Dimensioned Search (Tolson & Shoemaker, 2007) | global | Good default for expensive models and small budgets |
 | `sce` | Shuffled Complex Evolution, SCE-UA (Duan et al., 1992) | global | 2n+1 points per complex; stops early when the population has converged |
 | `de` | Differential evolution, rand/1/bin (Storn & Price, 1997) | global | One generation is one parallel batch |
@@ -122,7 +122,32 @@ final = calibrate(dist, narrow_ranges(specs, best.parameters), "gml",
 Any function returning `(times, simulated, observed)` for a dict of parameter values can
 stand in for `WetSpaSimulator`, so the same methods calibrate other models.
 
+## PEST++ route
+
+`rffm_wetspa.calibration.pestpp` and `rffm-wetspa pestpp` run the same problem with the
+PEST++ suite, through pyEMU, instead of the built-in optimisers. This is the maintained
+successor of the classic PEST + PD_MS2 set-up of the thesis. It needs
+`pip install "rffm-wetspa[pestpp]"` (pyEMU, SciPy) and the PEST++ executables on `PATH`
+(`get-pestpp :python`, installed with pyEMU).
+
+| Step | What happens |
+|---|---|
+| Set-up (`--mode setup`) | A new folder with `rffm.pst` (written by pyEMU, version-2 control file), `params.tpl`, `sim.ins`, `forward_run.py` and `model.json`. Bounds and log transforms come from the parameter specs; derivative increments are 1 % |
+| Residuals (`--objective`) | `sse` (discharge), `log`, `boxcox` (λ from `--lambda`, or estimated by maximum likelihood from the starting parameters), or `boxcox_arima`, where the forward run writes the ARIMA disturbances as observations with target 0 and φ, θ are PEST parameters in group `arima` |
+| Multi-start GML (`--mode glm`) | `pestpp-glm` from `--starts` points: the specs' initial values, then a scrambled Sobol (`--sampler sobol`) or Latin hypercube (`lhs`) sample from `scipy.stats.qmc`. The trajectory with the lowest Φ wins |
+| Parallel runs (`--workers N`) | Each pestpp run is a PANTHER master with N local workers over TCP/IP; the folder can also be copied to other machines and started as workers there |
+| Ensemble (`--mode ies`) | `pestpp-ies` with `--reals` realisations and `--noptmax` iterations, for many parameters (fully distributed set-ups) or when the posterior parameter spread is needed. Reports the mean, standard deviation and 5/50/95 % quantiles of each parameter |
+
+```bash
+rffm-wetspa pestpp project.json --mode glm --objective boxcox_arima --arima 2,1,0 \
+  --starts 8 --sampler sobol --workers 8 --calibration 1999-01-01..2009-12-31 \
+  --directory pestpp-run -o pestpp.json --save-config calibrated.json
+```
+
+The PEST++ tests run in CI with the real executables (job *PEST++ route*): a twin
+experiment where pestpp-glm recovers known parameters, a Box-Cox + ARIMA run with PANTHER
+workers, a pestpp-ies ensemble and the command line.
+
 ## Not yet
 
-* Export to PEST / PEST++ control files.
 * Predictive uncertainty ([T] §4.4, roadmap package 5) and multi-objective search.
