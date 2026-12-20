@@ -75,7 +75,8 @@ For a flood platform these are the numbers operators look at first.
 
 ## 4. Calibration ([T] ch. 4)
 
-The thesis method:
+The thesis method, published as Safari & De Smedt (2015, J. Hydrol. Eng., see
+[references/](references/README.md)):
 
 1. **Box-Cox** transform discharges, q = (Q^λ − 1)/λ, so that residuals do not grow with
    flow. λ is estimated by maximum likelihood ([T] Eq. 4.6–4.7), iterated with the model
@@ -96,7 +97,8 @@ Gauss–Marquardt–Levenberg search with random multi-start, DDS, SCE-UA, diffe
 evolution and Latin hypercube sampling as alternatives that can be compared at the same
 budget, parallel runs, and a report with confidence intervals, sensitivities, λ, φ,
 Durbin–Watson and the metrics of the calibration and validation periods. It needs no
-NumPy or SciPy. Still open: an exporter to PEST/PEST++ control files.
+NumPy or SciPy. The same problem also runs with PEST++ (pestpp-glm from Sobol or Latin
+hypercube starts, PANTHER workers, pestpp-ies) through pyEMU.
 
 ## 5. Predictive uncertainty ([T] §4.4)
 

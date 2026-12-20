@@ -60,6 +60,49 @@ jobs:
           RFFM_WETSPA_BIN: ${{ github.workspace }}/bin/wetspa
         run: pytest --cov --cov-report=term-missing
 
+  pestpp:
+    name: PEST++ route (pestpp-glm, pestpp-ies, PANTHER)
+    needs: core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: wetspa-linux-x86_64
+          path: bin
+      - run: chmod +x bin/wetspa && sudo apt-get install -y libgfortran5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install with the PEST++ extra
+        run: python -m pip install -e "python[dev,pestpp]"
+      - name: Install the PEST++ executables
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          get-pestpp :python
+          pestpp-glm --version || true
+          which pestpp-glm pestpp-ies
+      - name: PEST++ tests (real executables)
+        working-directory: python
+        env:
+          RFFM_WETSPA_BIN: ${{ github.workspace }}/bin/wetspa
+        run: pytest -v tests/test_pestpp.py
+      - name: PEST++ run records (on failure)
+        if: failure()
+        env:
+          RFFM_WETSPA_BIN: ${{ github.workspace }}/bin/wetspa
+        run: |
+          for f in $(find /tmp/pytest-of-* -name "*.rec" | head -3); do echo "== $f"; tail -60 "$f"; done
+          for f in $(find /tmp/pytest-of-* -name "*.rmr" | head -3); do echo "== $f"; tail -40 "$f"; done
+          for f in $(find /tmp/pytest-of-* -name "forward_run.log" -o -name "forward_run.out" -o -name "model_calls.log" | head -6); do echo "== $f"; tail -30 "$f"; done
+          d=$(dirname "$(find /tmp/pytest-of-* -path "*pp_start00/start00.pst" | head -1)")
+          if [ -d "$d" ]; then
+            echo "== manual forward run in $d"; ls -la "$d"
+            (cd "$d" && ./run_model.sh; echo "exit $?"; cat model_calls.log forward_run.out; head -3 sim.txt)
+          fi
+
   regression:
     name: Regression against the legacy model
     needs: core
