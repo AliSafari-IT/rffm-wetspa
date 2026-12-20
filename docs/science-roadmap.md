@@ -90,21 +90,13 @@ The thesis method:
 4. Check: Durbin–Watson of εt ≈ 2, εt roughly normal, and parameter confidence intervals
    and sensitivities ranked.
 
-Implementation in `rffm_wetspa.calibration`:
-
-* an `Objective` that combines the Box-Cox and ARIMA steps and the plain metrics;
-* a parameter space with bounds;
-* optimisers:
-  * a built-in multi-start Levenberg–Marquardt (SciPy `least_squares` on the εt vector,
-    which matches PEST's method);
-  * DDS or SCE-UA as global alternatives;
-* parallel model runs (one process per run, each in its own output directory);
-* an optional exporter to PEST/PEST++ control files, so the established tools stay
-  usable;
-* a report: parameters with confidence intervals, sensitivities, λ, φ, Durbin–Watson,
-  and AM for the calibration and validation periods.
-
-NumPy/SciPy become an optional dependency (`pip install rffm-wetspa[calibration]`).
+Implemented in `rffm_wetspa.calibration` (#4), see [calibration.md](calibration.md):
+the Box-Cox + ARIMA objective with λ estimated by maximum likelihood, a PEST-style
+Gauss–Marquardt–Levenberg search with random multi-start, DDS, SCE-UA, differential
+evolution and Latin hypercube sampling as alternatives that can be compared at the same
+budget, parallel runs, and a report with confidence intervals, sensitivities, λ, φ,
+Durbin–Watson and the metrics of the calibration and validation periods. It needs no
+NumPy or SciPy. Still open: an exporter to PEST/PEST++ control files.
 
 ## 5. Predictive uncertainty ([T] §4.4)
 

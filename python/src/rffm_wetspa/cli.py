@@ -1,12 +1,14 @@
-"""Command line: `rffm-wetspa run|import-legacy|synthetic|evaluate`."""
+"""Command line: `rffm-wetspa run|import-legacy|synthetic|evaluate|calibrate`."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
+from rffm_wetspa import calibration as cal
 from rffm_wetspa import metrics
 from rffm_wetspa.config import WetSpaConfig
 from rffm_wetspa.legacy import import_project
@@ -28,6 +30,93 @@ def _evaluate(path: Path) -> dict:
     if not scores:
         raise WetSpaError(f"{path} has no observed discharge column")
     return scores
+
+
+def _period(text: str | None) -> tuple[datetime, datetime] | None:
+    """`YYYY-MM-DD..YYYY-MM-DD` (both days included) or ISO date-times."""
+    if not text:
+        return None
+    try:
+        a, b = text.split("..")
+        start, end = datetime.fromisoformat(a), datetime.fromisoformat(b)
+    except ValueError as exc:
+        raise ValueError(
+            f"period {text!r}: expected START..END, e.g. 1999-10-01..2009-09-30"
+        ) from exc
+    if len(b) == 10:
+        end += timedelta(hours=23, minutes=59)
+    return start, end
+
+
+def _ranges(items: list[str] | None) -> dict[str, tuple[float, float]]:
+    out = {}
+    for item in items or []:
+        try:
+            name, rng = item.split("=")
+            lo, hi = rng.split(":")
+            out[name.strip()] = (float(lo), float(hi))
+        except ValueError as exc:
+            raise ValueError(f"range {item!r}: expected NAME=LOWER:UPPER") from exc
+    return out
+
+
+def _calibrate(args: argparse.Namespace) -> dict:
+    cfg = WetSpaConfig.load(args.config)
+    if args.model:
+        cfg = cfg.model_copy(update={"model": args.model})
+    names = [n.strip() for n in args.params.split(",") if n.strip()]
+    specs = cal.parameter_specs(names, _ranges(args.range), cfg.parameters)
+    p, d, q = (int(v) for v in args.arima.split(","))
+    objective = cal.Objective(
+        args.objective, args.lam if args.lam is not None else 1.0, args.offset, (p, d, q)
+    )
+    methods = args.method or ["dds"]
+    kwargs = dict(
+        objective=objective,
+        budget=args.budget,
+        calibration=_period(args.calibration),
+        validation=_period(args.validation),
+        seed=args.seed,
+        workers=args.workers,
+        auto_lambda=args.objective.startswith("boxcox") and args.lam is None,
+    )
+    results, stages = [], []
+    for method in methods:
+        options = {"starts": args.starts} if method == "gml" else {}
+        if args.two_stage:
+            semi = cal.WetSpaSimulator(cfg.model_copy(update={"model": "semi"}), args.target)
+            first = cal.calibrate(semi, specs, method, **kwargs, **options)
+            narrowed = cal.narrow_ranges(specs, first.parameters, args.narrow)
+            dist = cal.WetSpaSimulator(cfg.model_copy(update={"model": "distributed"}), args.target)
+            res = cal.calibrate(dist, narrowed, method, **kwargs, **options)
+            stages.append({"method": method, "semi": first.to_dict()})
+        else:
+            sim = cal.WetSpaSimulator(cfg, args.target)
+            res = cal.calibrate(sim, specs, method, **kwargs, **options)
+        results.append(res)
+        print(f"{res.method_name}: {res.runs} runs, {res.seconds:.1f} s, ", end="")
+        print(f"objective {res.objective_value:.5g}")
+    if kwargs["auto_lambda"]:  # lambdas may differ per method: rank by the calibration AM
+        best = max(results, key=lambda r: r.calibration.get("am", float("-inf")))
+    else:
+        best = min(results, key=lambda r: r.objective_value)
+    if args.save_config:
+        cal.calibrated_config(cfg, best).save(args.save_config)
+        print(f"wrote {args.save_config} (parameters of {best.method})")
+    report = {
+        "config": str(args.config),
+        "target": args.target,
+        "parameters": [s.__dict__ for s in specs],
+        "best_method": best.method,
+        "table": cal.comparison_table(results),
+        "results": [r.to_dict() for r in results],
+    }
+    if stages:
+        report["semi_stage"] = stages
+    args.output.write_text(json.dumps(report, indent=2, default=str) + "\n")
+    print(json.dumps(report["table"], indent=2))
+    print(f"wrote {args.output}")
+    return report
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -55,6 +144,31 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("evaluate", help="goodness of fit of discharge.csv or gauges.csv")
     p.add_argument("discharge", type=Path)
 
+    p = sub.add_parser(
+        "calibrate",
+        help="calibrate global parameters; several --method values are compared",
+    )
+    p.add_argument("config", type=Path)
+    p.add_argument("--method", action="append", choices=sorted(cal.METHODS))
+    p.add_argument("--objective", choices=cal.OBJECTIVES, default="nse")
+    p.add_argument("--params", default=",".join(cal.DEFAULT_PARAMETERS))
+    p.add_argument("--range", action="append", metavar="NAME=LOWER:UPPER")
+    p.add_argument("--model", choices=["semi", "distributed"], help="override config.model")
+    p.add_argument("--target", default="outlet", help="'outlet' or a gauge name")
+    p.add_argument("--budget", type=int, default=300, help="model runs per method")
+    p.add_argument("--calibration", metavar="START..END")
+    p.add_argument("--validation", metavar="START..END")
+    p.add_argument("--lambda", dest="lam", type=float, help="Box-Cox lambda (default: estimate)")
+    p.add_argument("--offset", type=float, default=0.0, help="Box-Cox offset added to flows")
+    p.add_argument("--arima", default="2,1,0", metavar="P,D,Q")
+    p.add_argument("--starts", type=int, default=1, help="gml: random restarts (like PD_MS2)")
+    p.add_argument("--two-stage", action="store_true", help="semi first, then distributed")
+    p.add_argument("--narrow", type=float, default=0.25, help="two-stage: range fraction kept")
+    p.add_argument("--workers", type=int, default=1)
+    p.add_argument("--seed", type=int)
+    p.add_argument("-o", "--output", type=Path, default=Path("calibration.json"))
+    p.add_argument("--save-config", type=Path, help="write the config with the best parameters")
+
     args = ap.parse_args(argv)
     try:
         if args.cmd == "run":
@@ -78,6 +192,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"wrote {b.root} (config.json)")
         elif args.cmd == "evaluate":
             print(json.dumps(_evaluate(args.discharge), indent=2))
+        elif args.cmd == "calibrate":
+            _calibrate(args)
     except (WetSpaError, FileNotFoundError, ValueError) as exc:
         print(f"rffm-wetspa: error: {exc}", file=sys.stderr)
         return 2
