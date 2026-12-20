@@ -75,7 +75,8 @@ For a flood platform these are the numbers operators look at first.
 
 ## 4. Calibration ([T] ch. 4)
 
-The thesis method:
+The thesis method, published as Safari & De Smedt (2015, J. Hydrol. Eng., see
+[references/](references/README.md)):
 
 1. **Box-Cox** transform discharges, q = (Q^λ − 1)/λ, so that residuals do not grow with
    flow. λ is estimated by maximum likelihood ([T] Eq. 4.6–4.7), iterated with the model

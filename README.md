@@ -110,6 +110,7 @@ docker build -t rffm-wetspa . && docker run --rm -v "$PWD/demo:/data" rffm-wetsp
 * [docs/benchmarks.md](docs/benchmarks.md): run time and fit on a full-size test basin.
 * [docs/calibration.md](docs/calibration.md): automatic calibration of the semi- or fully distributed model: PEST-style GML, DDS, SCE-UA, differential evolution and Latin hypercube, the Box-Cox + ARIMA objective, and comparing methods.
 * [docs/science-roadmap.md](docs/science-roadmap.md): plan for calibration, high-flow and baseflow improvements and DMIP2 validation, from the WetSpa DMIP2 studies.
+* [docs/references/](docs/references/README.md): papers behind the model and its calibration, with summaries.
 * [python/README.md](python/README.md): the Python API.
 
 ## Development

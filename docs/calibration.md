@@ -38,6 +38,9 @@ All methods search each parameter scaled to [0, 1] within its bounds, on a log s
 
 ### Box-Cox + ARIMA ([T] §4.3)
 
+Published as Safari & De Smedt (2015), *J. Hydrol. Eng.*, doi:10.1061/(ASCE)HE.1943-5584.0001141;
+summary and PDF in [references/](references/README.md).
+
 1. Discharges are Box-Cox transformed, q = ((Q + offset)^λ − 1)/λ, so that the residual
    variance does not grow with the flow. Without `--lambda`, λ is estimated as in the
    thesis: a first calibration with λ = 1 on 40 % of the budget, the maximum-likelihood
