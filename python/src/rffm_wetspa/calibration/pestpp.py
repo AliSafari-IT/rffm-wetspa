@@ -260,7 +260,13 @@ def build_pest_setup(
     od.loc[names, "obsval"] = tgt
     od.loc[names, "weight"] = 1.0
     od.loc[names, "obgnme"] = "flow" if kind != "boxcox_arima" else "arima"
-    pst.model_command = [f'"{sys.executable}" forward_run.py']
+    # PEST++ splits the command on spaces itself (no shell quoting), so the interpreter
+    # path must not contain spaces
+    if " " in sys.executable:
+        raise WetSpaError(
+            f"the Python path {sys.executable!r} contains spaces; PEST++ cannot run it"
+        )
+    pst.model_command = [f"{sys.executable} forward_run.py"]
     pst.control_data.noptmax = noptmax
     # 1 % forward-difference increments (as the built-in GML and PEST's derinc 0.01)
     pst.parameter_groups.loc[:, "derinc"] = 0.01
@@ -340,7 +346,12 @@ def _run_pestpp(
         for f in setup.directory.iterdir():
             if f.is_file():
                 shutil.copy2(f, master / f.name)
-        subprocess.run([exe, pst_name], cwd=master, check=True, stdout=subprocess.DEVNULL)
+        proc = subprocess.run(
+            [exe, pst_name], cwd=master, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+        )
+        if proc.returncode != 0:
+            tail = " | ".join(proc.stdout.strip().splitlines()[-8:])
+            raise WetSpaError(f"{Path(exe).name} {pst_name} failed: {tail}")
         return master
     pyemu.os_utils.start_workers(
         str(setup.directory),
