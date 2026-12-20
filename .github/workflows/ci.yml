@@ -96,11 +96,11 @@ jobs:
         run: |
           for f in $(find /tmp/pytest-of-* -name "*.rec" | head -3); do echo "== $f"; tail -60 "$f"; done
           for f in $(find /tmp/pytest-of-* -name "*.rmr" | head -3); do echo "== $f"; tail -40 "$f"; done
-          for f in $(find /tmp/pytest-of-* -name "forward_run.log" | head -3); do echo "== $f"; tail -30 "$f"; done
+          for f in $(find /tmp/pytest-of-* -name "forward_run.log" -o -name "forward_run.out" -o -name "model_calls.log" | head -6); do echo "== $f"; tail -30 "$f"; done
           d=$(dirname "$(find /tmp/pytest-of-* -path "*pp_start00/start00.pst" | head -1)")
           if [ -d "$d" ]; then
             echo "== manual forward run in $d"; ls -la "$d"
-            (cd "$d" && python forward_run.py; echo "exit $?"; head -3 sim.txt)
+            (cd "$d" && ./run_model.sh; echo "exit $?"; cat model_calls.log forward_run.out; head -3 sim.txt)
           fi
 
   regression:

@@ -65,10 +65,9 @@ def test_setup_writes_a_valid_pest_problem(tmp_path, twin):
     par = pst.parameter_data
     assert par.loc["kg", "partrans"] == "log" and par.loc["k_ep", "partrans"] == "none"
     assert par.loc["ki", "parubnd"] == 10.0
-    assert "forward_run.py" in pst.model_command[0]
-    # the forward run reproduces the observations at the true parameters
+    # the model command (as PEST++ runs it) reproduces the observations at the truth
     (setup.directory / "params.txt").write_text("".join(f"{k} {v}\n" for k, v in TRUTH.items()))
-    subprocess.run([sys.executable, "forward_run.py"], cwd=setup.directory, check=True)
+    subprocess.run(pst.model_command[0].split(), cwd=setup.directory, check=True)
     sim = [float(v) for v in (setup.directory / "sim.txt").read_text().split()]
     obs = pst.observation_data.obsval.tolist()
     assert len(sim) == len(obs)

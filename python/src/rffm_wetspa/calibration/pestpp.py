@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -233,6 +235,16 @@ def build_pest_setup(
     )
     (d / "params.txt").write_text("".join(f"{s.name} {s.start:.10e}\n" for s in all_specs))
     (d / "forward_run.py").write_text(_FORWARD_SCRIPT)
+    if os.name != "nt":
+        # a small shell wrapper: PEST++ then runs one plain executable, and the
+        # interpreter's output lands in forward_run.out for diagnosis
+        wrapper = d / "run_model.sh"
+        wrapper.write_text(
+            "#!/bin/sh\n"
+            'echo "$(date -u +%FT%TZ) $PWD" >> model_calls.log\n'
+            f"exec {shlex.quote(sys.executable)} forward_run.py >> forward_run.out 2>&1\n"
+        )
+        wrapper.chmod(0o755)
 
     # one base run fixes the observations and their number
     from rffm_wetspa.calibration.calibrate import WetSpaSimulator
@@ -267,13 +279,15 @@ def build_pest_setup(
     od.loc[names, "obsval"] = tgt
     od.loc[names, "weight"] = 1.0
     od.loc[names, "obgnme"] = "flow" if kind != "boxcox_arima" else "arima"
-    # PEST++ splits the command on spaces itself (no shell quoting), so the interpreter
-    # path must not contain spaces
-    if " " in sys.executable:
-        raise WetSpaError(
-            f"the Python path {sys.executable!r} contains spaces; PEST++ cannot run it"
-        )
-    pst.model_command = [f"{sys.executable} forward_run.py"]
+    if os.name != "nt":
+        pst.model_command = ["./run_model.sh"]
+    else:
+        # PEST++ splits the command on spaces itself (no shell quoting)
+        if " " in sys.executable:
+            raise WetSpaError(
+                f"the Python path {sys.executable!r} contains spaces; PEST++ cannot run it"
+            )
+        pst.model_command = [f"{sys.executable} forward_run.py"]
     pst.control_data.noptmax = noptmax
     # 1 % forward-difference increments (as the built-in GML and PEST's derinc 0.01)
     pst.parameter_groups.loc[:, "derinc"] = 0.01
