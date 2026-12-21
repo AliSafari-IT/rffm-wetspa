@@ -1,4 +1,4 @@
-"""Command line: `rffm-wetspa run|import-legacy|synthetic|evaluate|calibrate|pestpp`."""
+"""Command line: `rffm-wetspa run|import-legacy|synthetic|evaluate|parameters|calibrate|pestpp`."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from pathlib import Path
 
 from rffm_wetspa import calibration as cal
 from rffm_wetspa import metrics
+from rffm_wetspa import parameters as global_parameters
 from rffm_wetspa.config import WetSpaConfig
 from rffm_wetspa.legacy import import_project
 from rffm_wetspa.results import read_timeseries, split_gauges
@@ -65,7 +66,7 @@ def _calibrate(args: argparse.Namespace) -> dict:
     if args.model:
         cfg = cfg.model_copy(update={"model": args.model})
     names = [n.strip() for n in args.params.split(",") if n.strip()]
-    specs = cal.parameter_specs(names, _ranges(args.range), cfg.parameters)
+    specs = cal.parameter_specs(names, _ranges(args.range), cfg.parameters, cfg.dt_hours)
     p, d, q = (int(v) for v in args.arima.split(","))
     objective = cal.Objective(
         args.objective, args.lam if args.lam is not None else 1.0, args.offset, (p, d, q)
@@ -126,7 +127,7 @@ def _pestpp(args: argparse.Namespace) -> dict:
     if args.model:
         cfg = cfg.model_copy(update={"model": args.model})
     names = [n.strip() for n in args.params.split(",") if n.strip()]
-    specs = cal.parameter_specs(names, _ranges(args.range), cfg.parameters)
+    specs = cal.parameter_specs(names, _ranges(args.range), cfg.parameters, cfg.dt_hours)
     p, d, q = (int(v) for v in args.arima.split(","))
     if args.objective in ("boxcox", "boxcox_arima"):
         lam = args.lam
@@ -186,6 +187,12 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("evaluate", help="goodness of fit of discharge.csv or gauges.csv")
     p.add_argument("discharge", type=Path)
+
+    p = sub.add_parser(
+        "parameters", help="global parameters: a-priori values and ranges for a time step"
+    )
+    p.add_argument("--dt-hours", type=int, default=24, help="model time step (h)")
+    p.add_argument("--json", action="store_true", help="a-priori values as a parameters object")
 
     p = sub.add_parser(
         "calibrate",
@@ -260,6 +267,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"wrote {b.root} (config.json)")
         elif args.cmd == "evaluate":
             print(json.dumps(_evaluate(args.discharge), indent=2))
+        elif args.cmd == "parameters":
+            if args.dt_hours < 1:
+                raise ValueError("--dt-hours must be >= 1")
+            if args.json:
+                print(json.dumps(global_parameters.a_priori(args.dt_hours), indent=2))
+            else:
+                print(global_parameters.markdown_table(args.dt_hours))
         elif args.cmd == "calibrate":
             _calibrate(args)
         elif args.cmd == "pestpp":

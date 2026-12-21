@@ -91,9 +91,9 @@ Periods are inclusive; steps before the calibration period are a warm-up. `--mod
 overrides the configuration's variant and `--target` names a gauge instead of the
 outlet. Without `--params` the six parameters of the thesis are calibrated (m1 = `k_run`,
 m2 = `p_max`, m3 = `k_ep`, m4 = `g_max`, m5 = `ki`, m6 = `kg`) within the ranges of
-[io-spec.md](io-spec.md). `calibration.json` holds the comparison table and the full
-result of every method; `--save-config` writes the configuration with the best
-parameters.
+[parameterization.md](parameterization.md), converted to the model step.
+`calibration.json` holds the comparison table and the full result of every method;
+`--save-config` writes the configuration with the best parameters.
 
 ## Python
 
