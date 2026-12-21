@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "basin": "synthetic",
+  "scenario": "base",
+  "evaluation": {
+    "warmup_days": 180.0,
+    "period": [
+      "2002-03-30 00:00:00",
+      "2003-09-30 00:00:00"
+    ],
+    "steps": 550,
+    "outlet": {
+      "nse": -1.8472509870472367,
+      "log_nse": -13.153479844210754,
+      "nse_high": -1.737232022923009,
+      "kge": -0.27204341572231705,
+      "pbias": -87.25020533810627,
+      "rmse": 1.1838716078867446,
+      "rmod": 0.09061238079247469,
+      "am": -0.5430468865452749,
+      "am_category": "very poor",
+      "durbin_watson": 0.06344861531358743
+    },
+    "gauges": {
+      "outlet": {
+        "nse": -1.8473203575020456,
+        "log_nse": -13.176441492649214,
+        "nse_high": -1.7375979471697454,
+        "kge": -0.27238631958445847,
+        "pbias": -87.24984588750866,
+        "rmse": 1.1838860297294318,
+        "rmod": 0.09067296846815881,
+        "am": -0.5430486159696578,
+        "am_category": "very poor",
+        "durbin_watson": 0.06344333017083309
+      }
+    }
+  },
+  "balance": {
+    "rain_mm_per_year": 2230.6544679545445,
+    "interception_mm_per_year": 116.86546948607365,
+    "infiltration_mm_per_year": 1741.7752788617074,
+    "et_mm_per_year": 1051.2050581213018,
+    "percolation_mm_per_year": 936.7628842711566,
+    "surface_runoff_mm_per_year": 322.33767482308946,
+    "interflow_mm_per_year": 34.42921533746673,
+    "groundwater_flow_mm_per_year": 790.3856436218773,
+    "total_runoff_mm_per_year": 1147.1525337824335,
+    "groundwater_storage_change_mm": 56.43912329431399
+  },
+  "discharge": {
+    "mean_m3s": 0.14535971349690519,
+    "max_m3s": 0.741229185501516,
+    "time_of_max": "2002-12-02 00:00:00",
+    "min_m3s": 0.0411244385317065,
+    "mean_qs_m3s": 0.040855479773960916,
+    "mean_qi_m3s": 0.004365037386744704,
+    "mean_qg_m3s": 0.10013919633619958
+  },
+  "model": {
+    "core": "2.0.0"
+  }
+}

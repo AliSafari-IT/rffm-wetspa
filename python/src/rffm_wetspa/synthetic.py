@@ -230,3 +230,46 @@ def make_basin(
     )
     cfg.save(root / "config.json")
     return SyntheticBasin(root=root, config=cfg, nrows=nrows, ncols=ncols, nsteps=nsteps)
+
+
+def make_basin_folder(
+    root: str | Path, nsteps: int = 730, dt_hours: int = 24, seed: int = 7
+) -> Path:
+    """A synthetic basin in the layout of docs/parameterization.md, for reference runs.
+
+    ``run/`` holds the grids, tables and ``wetspa.json`` with relative paths, as
+    ``rffm-maps package`` writes them, and ``scenarios/`` two scenarios that extend it:
+    ``semi`` (the semi-distributed model) and ``dry`` (PET raised by 20 %).
+    """
+    root = Path(root).resolve()
+    run_dir = root / "run"
+    basin = make_basin(run_dir, nsteps=nsteps, dt_hours=dt_hours, seed=seed, layout="nested")
+    cfg = basin.config
+
+    def rel(p: Path | None) -> Path | None:
+        return None if p is None else Path(p).resolve().relative_to(run_dir)
+
+    cfg = cfg.model_copy(
+        update={
+            "title": "synthetic",
+            "grid_dir": rel(cfg.grid_dir),
+            "precip_file": rel(cfg.precip_file),
+            "pet_file": rel(cfg.pet_file),
+            "temp_file": rel(cfg.temp_file),
+            "obs_discharge_file": rel(cfg.obs_discharge_file),
+            "output_dir": Path("output"),
+            "maps": [],
+            "gauges": [g.model_copy(update={"obs_file": rel(g.obs_file)}) for g in cfg.gauges],
+        }
+    )
+    cfg.save(run_dir / "wetspa.json")
+    (run_dir / "config.json").unlink(missing_ok=True)
+    scenarios = root / "scenarios"
+    scenarios.mkdir(parents=True, exist_ok=True)
+    base = "../run/wetspa.json"
+    (scenarios / "semi.json").write_text(f'{{"extends": "{base}", "model": "semi"}}\n')
+    k_ep = round(cfg.parameters.k_ep * 1.2, 6)
+    (scenarios / "dry.json").write_text(
+        f'{{"extends": "{base}", "parameters": {{"k_ep": {k_ep}}}}}\n'
+    )
+    return root
