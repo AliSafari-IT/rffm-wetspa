@@ -125,6 +125,75 @@ final = calibrate(dist, narrow_ranges(specs, best.parameters), "gml",
 Any function returning `(times, simulated, observed)` for a dict of parameter values can
 stand in for `WetSpaSimulator`, so the same methods calibrate other models.
 
+## Sensitivity analysis
+
+`rffm-wetspa sensitivity` screens the calibration parameters with the Morris method
+(`rffm_wetspa.calibration.sensitivity`) before a calibration, at a cost of
+`trajectories × (parameters + 1)` model runs (70 for the six default parameters and 10
+trajectories). Each trajectory starts at a random point of a grid with `--levels` values
+per parameter, in the optimisers' unit space (so `p_max`, `ki` and `kg` are sampled on a
+log scale), and changes one parameter at a time by Δ = levels / (2 (levels − 1)) of its
+range. For every goodness-of-fit measure (AM, NSE, NSH, NSL, KGE, PBIAS) it reports per
+parameter:
+
+* μ\*, the mean absolute elementary effect: how much the measure changes over the
+  parameter's range. Parameters are ranked by μ\* of `--rank-by` (default AM);
+* σ, its standard deviation: large when the effect depends on the other parameters or
+  is non-linear.
+
+```bash
+rffm-wetspa sensitivity project.json --model semi --trajectories 10 --workers 4 \
+  --period 2000-01-01..2009-12-31 -o sensitivity.json
+```
+
+A parameter with a μ\* near zero for every measure can be left at its a-priori value.
+After a least-squares calibration (`nse`, `sse`, `boxcox`), `analysis` in the result adds
+the *local* composite scaled sensitivities at the optimum.
+
+## Calibrating a basin in one command
+
+`rffm-wetspa calibrate-basin` runs a first calibration from start to end and writes a
+report (issue #20):
+
+| Step | What happens |
+|---|---|
+| Inputs | With `--validation-suffix _2`, every table (`P.txt`, `PET.txt`, `Q.txt`, `T.txt`, gauge observations) is joined with its validation table (`P_2.txt` …) into `<output>/inputs/`, so the validation period follows the calibration period without a cold start. The second table must start one step after the first. The calibration period starts after `--warmup-days` (365) and ends with the first table; the validation period covers the second. `--calibration`/`--validation` override them |
+| Reference | The configuration's own parameters, semi- and fully distributed |
+| Sensitivity | Morris screening (`--trajectories`, 10) with the semi-distributed model over the calibration period |
+| Calibration | `--method` (DDS) and `--objective` (NSE) with `--budget` (300) semi-distributed runs over the a-priori ranges; `--distributed-budget N` adds a distributed stage within narrowed ranges |
+| Validation | The calibrated parameters, semi- and fully distributed |
+
+Output folder: `report.md` (goodness of fit as AM, NSE, NSH, NSL, KGE and PBIAS in both
+periods for the reference and calibrated runs; reference and calibrated parameters;
+Morris and local sensitivities), `report.json`, `sensitivity.json`, `calibration.json`,
+`wetspa.json` (the working configuration), `calibrated.json` and `runs/`. `--semi-only`
+skips the distributed runs; `--workers` runs models in parallel.
+
+### project1
+
+project1's data are private, so it is calibrated on the machine that holds them with
+`tools/calibrate_project1.sh`, which imports the legacy project and runs
+`calibrate-basin` with 1999–2009 (`P.txt`, `PET.txt`, `Q.txt`) for calibration, 1999 as
+warm-up, and 2010–2014 (`P_2.txt`, `PET_2.txt`, `Q_2.txt`) for validation:
+
+```bash
+cmake -S core -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
+pip install -e python
+export RFFM_WETSPA_BIN=$PWD/build/wetspa
+# a quick trial (about 15 min): few runs, semi-distributed only
+BUDGET=20 tools/calibrate_project1.sh path/to/project1 /tmp/p1-trial --trajectories 2 --semi-only
+# the real run, into ../testbasins/project1/calibration
+WORKERS=4 tools/calibrate_project1.sh path/to/project1
+```
+
+On project1 a semi-distributed run takes about 30 s (nearly all of it reading the
+2-million-cell grids) and a distributed run about 10 min (see benchmarks.md). The default
+run is therefore about 380 semi-distributed runs (sensitivity, calibration and its
+statistics) and four distributed runs: roughly 1.5 h with `WORKERS=4`. A distributed
+calibration stage (`--distributed-budget`) costs 10 min per run divided by the workers.
+Nothing is written into the project folder; keep the output with the basin data, outside
+the repositories.
+
 ## PEST++ route
 
 `rffm_wetspa.calibration.pestpp` and `rffm-wetspa pestpp` run the same problem with the
