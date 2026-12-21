@@ -28,6 +28,7 @@ from rffm_wetspa.calibration.parameters import (
     DEFAULT_PARAMETERS,
     DEFAULT_RANGES,
     ParameterSpec,
+    default_ranges,
     narrow_ranges,
     parameter_specs,
 )
@@ -35,6 +36,7 @@ from rffm_wetspa.calibration.parameters import (
 __all__ = [
     "DEFAULT_PARAMETERS",
     "DEFAULT_RANGES",
+    "default_ranges",
     "METHODS",
     "METHOD_NAMES",
     "OBJECTIVES",

@@ -45,18 +45,21 @@ executable. Relative paths in a JSON file are relative to that file.
 
 ### Global parameters
 
+A-priori values, ranges per time step and the parameters calibrated by default are in
+[parameterization.md](parameterization.md) (source: `rffm_wetspa.parameters`).
+
 | Name | Unit | Meaning | Typical range |
 |---|---|---|---|
-| `ki` | - | Interflow scaling factor | 0.5 – 10 |
-| `kg` | 1/step | Groundwater recession coefficient | 1e-4 – 0.05 (daily) |
+| `ki` | - | Interflow scaling factor | 0.5 – 20 |
+| `kg` | 1/step | Groundwater recession coefficient | 1e-4 – 0.2 (daily) |
 | `k_ss` | - | Initial soil moisture / field capacity; < 0 uses `moisture.asc` | 0.5 – 1.2 |
-| `k_ep` | - | PET correction factor | 0.8 – 1.5 |
+| `k_ep` | - | PET correction factor | 0.75 – 1.5 |
 | `g0` | mm | Initial groundwater storage | 0 – 200 |
 | `g_max` | mm | Maximum groundwater storage | 50 – 500 |
 | `t0` | °C | Snowmelt threshold temperature | -2 – 2 |
 | `k_snow` | mm/°C/day | Degree-day coefficient; < 0 disables snow | 1 – 6 |
 | `k_rain` | 1/°C/day | Rain-on-snow melt coefficient | 0 – 0.05 |
-| `k_run` | - | Runoff exponent at low rainfall intensity | 1 – 5 |
+| `k_run` | - | Runoff exponent at low rainfall intensity | 1 – 25 |
 | `p_max` | mm/step | Intensity at which the exponent reaches 1 | 10 – 500 |
 | `gws_exp` | - | Groundwater outflow exponent (1 = linear reservoir) | 1 – 2 |
 | `m7` | mm | CPe threshold, `antecedent` scheme only (required there) | 1 – 5 |

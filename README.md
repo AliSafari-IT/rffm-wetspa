@@ -107,6 +107,7 @@ docker build -t rffm-wetspa . && docker run --rm -v "$PWD/demo:/data" rffm-wetsp
 * [docs/architecture.md](docs/architecture.md): processes, code layout, data flow, how to extend the model.
 * [docs/io-spec.md](docs/io-spec.md): configuration, input grids and tables, outputs (the contract with the platform).
 * [docs/legacy-review.md](docs/legacy-review.md): review of the original code and the defects found.
+* [docs/parameterization.md](docs/parameterization.md): distributed lookup tables, global parameters (a-priori values, ranges, which are calibrated) and the basin and scenario configuration layout.
 * [docs/benchmarks.md](docs/benchmarks.md): run time and fit on a full-size test basin.
 * [docs/calibration.md](docs/calibration.md): automatic calibration of the semi- or fully distributed model: PEST-style GML, DDS, SCE-UA, differential evolution and Latin hypercube, the Box-Cox + ARIMA objective, and comparing methods.
 * [docs/science-roadmap.md](docs/science-roadmap.md): plan for calibration, high-flow and baseflow improvements and DMIP2 validation, from the WetSpa DMIP2 studies.

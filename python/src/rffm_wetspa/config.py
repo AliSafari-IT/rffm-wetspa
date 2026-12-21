@@ -16,7 +16,12 @@ Model = Literal["distributed", "semi"]
 
 
 class Parameters(BaseModel):
-    """Global WetSpa parameters (calibrated per catchment)."""
+    """Global WetSpa parameters (calibrated per catchment).
+
+    The defaults are the a-priori values for a daily step from
+    :mod:`rffm_wetspa.parameters` (docs/parameterization.md); for another step use
+    ``Parameters(**parameters.a_priori(dt_hours))``.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -78,6 +83,55 @@ class Gauge(BaseModel):
     name: str = Field(pattern=r"^[A-Za-z0-9_]{1,32}$")
     subbasin: int = Field(ge=1, description="Subbasin (link) id whose outlet the gauge is on")
     obs_file: Path | None = Field(None, description="Observed discharge (m3/s), station table")
+
+
+PATH_KEYS = ("grid_dir", "precip_file", "pet_file", "temp_file", "obs_discharge_file", "output_dir")
+
+
+def _absolute(raw: dict, base: Path) -> dict:
+    """``raw`` with its relative paths made absolute against ``base``."""
+
+    def fix(v):
+        return v if v is None or Path(v).is_absolute() else str((base / v).resolve())
+
+    out = dict(raw)
+    for key in PATH_KEYS:
+        if key in out:
+            out[key] = fix(out[key])
+    if isinstance(out.get("gauges"), list):
+        out["gauges"] = [
+            {**g, "obs_file": fix(g["obs_file"])} if isinstance(g, dict) and "obs_file" in g else g
+            for g in out["gauges"]
+        ]
+    return out
+
+
+def _merge(base: dict, over: dict) -> dict:
+    out = dict(base)
+    for key, value in over.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def _load_raw(path: Path, chain: tuple[Path, ...]) -> dict:
+    """The JSON of ``path`` with ``extends`` applied and its paths made absolute."""
+    if path in chain:
+        raise ValueError(f"'extends' loops back to {path}")
+    raw = json.loads(path.read_text())
+    if not isinstance(raw, dict):
+        raise ValueError(f"{path}: a configuration is a JSON object")
+    extends = raw.pop("extends", None)
+    raw = _absolute(raw, path.parent)
+    if extends is None:
+        return raw
+    if not isinstance(extends, str):
+        raise ValueError(f"{path}: 'extends' must be the path of a configuration file")
+    base = _load_raw((path.parent / extends).resolve(), (*chain, path))
+    raw.setdefault("output_dir", str(path.parent / "output" / path.stem))
+    return _merge(base, raw)
 
 
 def _stamp(t: datetime) -> int:
@@ -223,10 +277,18 @@ class WetSpaConfig(BaseModel):
 
     @classmethod
     def load(cls, path: str | Path) -> WetSpaConfig:
-        """Load a JSON configuration; relative paths are relative to the file."""
-        path = Path(path)
-        cfg = cls.model_validate(json.loads(path.read_text()))
-        return cfg.resolved(path.parent.resolve())
+        """Load a JSON configuration; relative paths are relative to the file.
+
+        A scenario file may start from another configuration with ``"extends":
+        "../run/wetspa.json"``: its keys replace those of the base (objects such as
+        ``parameters`` are merged key by key, lists replace). Each file's relative paths
+        are relative to that file. Unless the scenario sets ``output_dir``, it writes to
+        ``output/<scenario file name>`` next to itself, so scenarios never overwrite the
+        base run.
+        """
+        path = Path(path).resolve()
+        cfg = cls.model_validate(_load_raw(path, ()))
+        return cfg.resolved(path.parent)
 
     def save(self, path: str | Path) -> None:
         Path(path).write_text(self.model_dump_json(indent=2, exclude_none=True) + "\n")
