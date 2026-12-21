@@ -132,6 +132,32 @@ steps; the other tables must have at least as many rows.
 `time` is ISO 8601 (`YYYY-MM-DDTHH:MM`), the end of the time step as given in the
 input tables. Values are written with 15 significant digits.
 
+## Results bundle
+
+`rffm-wetspa bundle CONFIG -o results.json` packs a finished run into one small JSON file
+that the results explorer of the website opens. It reads the files above and does not run
+the model; it stops when they are missing or come from other settings than `CONFIG`.
+
+The file is meant to be shared: it never holds local paths, and holds observed discharge
+only with `--include-observed`. It does hold the run's `title` as the basin name, the
+parameters and the scores. `--warmup-days N` leaves the first N days out of the scores.
+
+| Key | Content |
+|---|---|
+| `format`, `schema` | `"rffm-results"` and `1`; `schema` changes only when a key is removed or changes meaning |
+| `created`, `generator` | UTC time, and the package version that wrote the file |
+| `basin` | `name` (the run's title), `cells`, `subbasins`, `area_km2` (null when the grids are not there) |
+| `model` | `name`, `version`, `variant` (`distributed`/`semi`), `routing`, `runoff_scheme`, `legacy_compat` |
+| `dt_hours` | Time step (h) |
+| `parameters` | Global parameters of the run |
+| `time` | `YYYY-MM-DDTHH:MM` per step, as in `discharge.csv` |
+| `rain_mm` | Catchment rainfall per step |
+| `discharge` | Outlet discharge per step (m³/s): `q_m3s` and its parts `qs_m3s`, `qi_m3s`, `qg_m3s`; with `--include-observed` also `q_obs_m3s` (null where missing) |
+| `balance_mm` | Totals over the whole run: `rain_mm`, `et_mm`, `surface_runoff_mm`, `interflow_mm`, `groundwater_flow_mm` |
+| `metrics` | null without usable observations, else `start`, `end`, `warmup_days` and `scores` (the measures of `rffm-wetspa evaluate`, for the outlet; null where undefined) |
+
+Series have six significant digits. Gauges other than the outlet and maps are not included.
+
 ## Exit codes
 
 `0` success, `1` usage error, `2` invalid input or run error (message on stderr,
