@@ -76,6 +76,13 @@ Outputs go to `demo/output/` (`discharge.csv`, `balance.csv`, `maps/`, `run.json
 `rffm-wetspa run` finds the executable in `build/`, on `PATH`, or through
 `RFFM_WETSPA_BIN`.
 
+Pack a finished run into one file for the results explorer on the website (observed
+discharge stays out unless you add `--include-observed`):
+
+```bash
+rffm-wetspa bundle demo/config.json -o results.json
+```
+
 To run an existing WetSpa project (`ArcView/ASCii` + `Model/Input`):
 
 ```bash

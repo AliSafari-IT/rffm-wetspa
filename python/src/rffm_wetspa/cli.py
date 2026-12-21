@@ -235,6 +235,19 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("discharge", type=Path)
 
     p = sub.add_parser(
+        "bundle",
+        help="pack a finished run into one small JSON file for the website's results explorer",
+    )
+    p.add_argument("config", type=Path, help="the configuration that was run")
+    p.add_argument("-o", "--output", type=Path, default=Path("results.json"))
+    p.add_argument(
+        "--include-observed",
+        action="store_true",
+        help="also write the observed discharge (left out by default: it may be private)",
+    )
+    p.add_argument("--warmup-days", type=float, default=0.0, help="left out of the scores")
+
+    p = sub.add_parser(
         "reference",
         help="reference run(s) of a basin: run/wetspa.json and scenarios, with reference.json",
     )
@@ -381,6 +394,18 @@ def main(argv: list[str] | None = None) -> int:
             print(f"wrote {b.root} (config.json)")
         elif args.cmd == "evaluate":
             print(json.dumps(_evaluate(args.discharge), indent=2))
+        elif args.cmd == "bundle":
+            from rffm_wetspa.bundle import build_bundle, write_bundle
+
+            data = build_bundle(
+                WetSpaConfig.load(args.config), args.include_observed, args.warmup_days
+            )
+            write_bundle(data, args.output)
+            observed = "with" if args.include_observed else "without"
+            size = args.output.stat().st_size / 1024
+            print(f"wrote {args.output} ({size:.0f} KiB, {observed} observed discharge)")
+            if data["metrics"] is None:
+                print("no scores: the run has too few discharge observations at the outlet")
         elif args.cmd == "reference":
             from rffm_wetspa import reference
 
