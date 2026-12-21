@@ -11,6 +11,7 @@ from pathlib import Path
 from rffm_wetspa import calibration as cal
 from rffm_wetspa import metrics
 from rffm_wetspa import parameters as global_parameters
+from rffm_wetspa.calibration.sensitivity import MEASURES
 from rffm_wetspa.config import WetSpaConfig
 from rffm_wetspa.legacy import import_project
 from rffm_wetspa.results import read_timeseries, split_gauges
@@ -135,6 +136,33 @@ def _calibrate(args: argparse.Namespace) -> dict:
     return report
 
 
+def _sensitivity(args: argparse.Namespace) -> dict:
+    from rffm_wetspa.calibration.sensitivity import morris
+
+    cfg = WetSpaConfig.load(args.config)
+    if args.model:
+        cfg = cfg.model_copy(update={"model": args.model})
+    names = [n.strip() for n in args.params.split(",") if n.strip()]
+    specs = cal.parameter_specs(names, _ranges(args.range), cfg.parameters, cfg.dt_hours)
+    print(f"{args.trajectories * (len(specs) + 1)} runs of the {cfg.model} model ...")
+    sim = cal.WetSpaSimulator(cfg, args.target)
+    res = morris(
+        sim,
+        specs,
+        args.trajectories,
+        args.levels,
+        _period(args.period),
+        args.seed,
+        args.workers,
+        args.rank_by,
+    )
+    data = res.to_dict()
+    args.output.write_text(json.dumps(data, indent=2) + "\n")
+    print(res.markdown())
+    print(f"wrote {args.output}")
+    return data
+
+
 def _pestpp(args: argparse.Namespace) -> dict:
     from rffm_wetspa.calibration import pestpp
 
@@ -257,6 +285,52 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--save-config", type=Path, help="write the config with the best parameters")
 
     p = sub.add_parser(
+        "sensitivity",
+        help="Morris sensitivity analysis of the calibration parameters",
+    )
+    p.add_argument("config", type=Path)
+    p.add_argument("--params", default=",".join(cal.DEFAULT_PARAMETERS))
+    p.add_argument("--range", action="append", metavar="NAME=LOWER:UPPER")
+    p.add_argument("--model", choices=["semi", "distributed"], help="override config.model")
+    p.add_argument("--target", default="outlet", help="'outlet' or a gauge name")
+    p.add_argument("--period", metavar="START..END", help="evaluation period")
+    p.add_argument("--trajectories", type=int, default=10, help="runs: N x (parameters + 1)")
+    p.add_argument("--levels", type=int, default=4, help="grid levels per parameter (even)")
+    p.add_argument("--rank-by", choices=MEASURES, default="am")
+    p.add_argument("--workers", type=int, default=1)
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("-o", "--output", type=Path, default=Path("sensitivity.json"))
+
+    p = sub.add_parser(
+        "calibrate-basin",
+        help="reference, sensitivity, calibration and validation of a basin, with a report",
+    )
+    p.add_argument("config", type=Path, help="wetspa.json, e.g. from import-legacy")
+    p.add_argument("-o", "--output", type=Path, default=Path("calibration"), help="folder")
+    p.add_argument(
+        "--validation-suffix",
+        metavar="SUFFIX",
+        help="validation tables next to the calibration ones, e.g. _2 for P_2.txt",
+    )
+    p.add_argument("--warmup-days", type=float, default=365.0)
+    p.add_argument("--calibration", metavar="START..END", help="override the period")
+    p.add_argument("--validation", metavar="START..END", help="override the period")
+    p.add_argument("--params", default=",".join(cal.DEFAULT_PARAMETERS))
+    p.add_argument("--range", action="append", metavar="NAME=LOWER:UPPER")
+    p.add_argument("--method", choices=sorted(cal.METHODS), default="dds")
+    p.add_argument("--objective", choices=cal.OBJECTIVES, default="nse")
+    p.add_argument("--budget", type=int, default=300, help="semi-distributed runs")
+    p.add_argument("--distributed-budget", type=int, default=0, help="then distributed runs (slow)")
+    p.add_argument("--trajectories", type=int, default=10, help="sensitivity trajectories")
+    p.add_argument("--levels", type=int, default=4)
+    p.add_argument("--rank-by", choices=MEASURES, default="am")
+    p.add_argument(
+        "--semi-only", action="store_true", help="skip the distributed reference/validation runs"
+    )
+    p.add_argument("--workers", type=int, default=1, help="model runs in parallel")
+    p.add_argument("--seed", type=int, default=1)
+
+    p = sub.add_parser(
         "pestpp",
         help="calibrate with PEST++: multi-start pestpp-glm or pestpp-ies (needs [pestpp])",
     )
@@ -336,6 +410,31 @@ def main(argv: list[str] | None = None) -> int:
                 print(global_parameters.markdown_table(args.dt_hours))
         elif args.cmd == "calibrate":
             _calibrate(args)
+        elif args.cmd == "sensitivity":
+            _sensitivity(args)
+        elif args.cmd == "calibrate-basin":
+            from rffm_wetspa.workflow import calibrate_basin
+
+            calibrate_basin(
+                args.config,
+                args.output,
+                validation_suffix=args.validation_suffix,
+                warmup_days=args.warmup_days,
+                calibration=_period(args.calibration),
+                validation=_period(args.validation),
+                params=[n.strip() for n in args.params.split(",") if n.strip()],
+                ranges=_ranges(args.range),
+                method=args.method,
+                objective=args.objective,
+                budget=args.budget,
+                distributed_budget=args.distributed_budget,
+                trajectories=args.trajectories,
+                levels=args.levels,
+                rank_by=args.rank_by,
+                distributed=not args.semi_only,
+                workers=args.workers,
+                seed=args.seed,
+            )
         elif args.cmd == "pestpp":
             _pestpp(args)
     except (WetSpaError, FileNotFoundError, ValueError, ImportError) as exc:

@@ -110,7 +110,7 @@ docker build -t rffm-wetspa . && docker run --rm -v "$PWD/demo:/data" rffm-wetsp
 * [docs/parameterization.md](docs/parameterization.md): distributed lookup tables, global parameters (a-priori values, ranges, which are calibrated) and the basin and scenario configuration layout.
 * [docs/reference-runs.md](docs/reference-runs.md): one command per test basin that runs the model, records inputs, configuration and model version, scores the fit, and compares it with a regression baseline.
 * [docs/benchmarks.md](docs/benchmarks.md): run time and fit on a full-size test basin.
-* [docs/calibration.md](docs/calibration.md): automatic calibration of the semi- or fully distributed model: PEST-style GML, DDS, SCE-UA, differential evolution and Latin hypercube, the Box-Cox + ARIMA objective, and comparing methods.
+* [docs/calibration.md](docs/calibration.md): automatic calibration of the semi- or fully distributed model: PEST-style GML, DDS, SCE-UA, differential evolution and Latin hypercube, the Box-Cox + ARIMA objective, and comparing methods; Morris sensitivity analysis and the one-command `calibrate-basin` workflow (reference, sensitivity, calibration, validation report) with `tools/calibrate_project1.sh`.
 * [docs/science-roadmap.md](docs/science-roadmap.md): plan for calibration, high-flow and baseflow improvements and DMIP2 validation, from the WetSpa DMIP2 studies.
 * [docs/references/](docs/references/README.md): papers behind the model and its calibration, with summaries.
 * [python/README.md](python/README.md): the Python API.
