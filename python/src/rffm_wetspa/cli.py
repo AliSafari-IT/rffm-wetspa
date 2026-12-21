@@ -1,4 +1,4 @@
-"""Command line: `rffm-wetspa run|import-legacy|synthetic|evaluate|parameters|calibrate|pestpp`."""
+"""Command line: `rffm-wetspa run|reference|compare-reference|calibrate|pestpp|...`."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from rffm_wetspa.config import WetSpaConfig
 from rffm_wetspa.legacy import import_project
 from rffm_wetspa.results import read_timeseries, split_gauges
 from rffm_wetspa.runner import WetSpaError, run
-from rffm_wetspa.synthetic import make_basin
+from rffm_wetspa.synthetic import make_basin, make_basin_folder
 
 
 def _evaluate(path: Path) -> dict:
@@ -59,6 +59,21 @@ def _ranges(items: list[str] | None) -> dict[str, tuple[float, float]]:
         except ValueError as exc:
             raise ValueError(f"range {item!r}: expected NAME=LOWER:UPPER") from exc
     return out
+
+
+def _compare_reference(new: Path, baseline: Path, tolerance: float) -> int:
+    from rffm_wetspa import reference
+
+    diffs = reference.compare(
+        json.loads(Path(new).read_text()), json.loads(Path(baseline).read_text()), tolerance
+    )
+    if diffs:
+        print(f"{len(diffs)} difference(s) from {baseline}:")
+        for d in diffs[:50]:
+            print(f"  {d}")
+        return 1
+    print(f"same as {baseline} (relative tolerance {tolerance:g})")
+    return 0
 
 
 def _calibrate(args: argparse.Namespace) -> dict:
@@ -184,9 +199,31 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dt", type=int, default=24)
     p.add_argument("--snow", action="store_true")
     p.add_argument("--seed", type=int, default=7)
+    p.add_argument(
+        "--basin", action="store_true", help="basin folder: run/wetspa.json and scenarios/"
+    )
 
     p = sub.add_parser("evaluate", help="goodness of fit of discharge.csv or gauges.csv")
     p.add_argument("discharge", type=Path)
+
+    p = sub.add_parser(
+        "reference",
+        help="reference run(s) of a basin: run/wetspa.json and scenarios, with reference.json",
+    )
+    p.add_argument("basin", type=Path, help="basin folder (run/wetspa.json) or one config file")
+    p.add_argument("--scenario", action="append", help="also run scenarios/<NAME>.json")
+    p.add_argument("--all-scenarios", action="store_true", help="also run every scenario")
+    p.add_argument("--warmup-days", type=float, default=0.0, help="left out of the evaluation")
+    p.add_argument("--baseline", type=Path, help="compare the base run with this reference.json")
+    p.add_argument("--tolerance", type=float, default=1e-6, help="relative, for --baseline")
+    p.add_argument("--save-baseline", type=Path, help="write the base run's baseline here")
+
+    p = sub.add_parser(
+        "compare-reference", help="compare a reference.json with a baseline (exit 1 if they differ)"
+    )
+    p.add_argument("new", type=Path)
+    p.add_argument("baseline", type=Path)
+    p.add_argument("--tolerance", type=float, default=1e-6)
 
     p = sub.add_parser(
         "parameters", help="global parameters: a-priori values and ranges for a time step"
@@ -260,6 +297,9 @@ def main(argv: list[str] | None = None) -> int:
             cfg = import_project(args.project, args.output_dir)
             cfg.save(args.output)
             print(f"wrote {args.output}")
+        elif args.cmd == "synthetic" and args.basin:
+            root = make_basin_folder(args.directory, args.steps, args.dt, args.seed)
+            print(f"wrote {root} (run/wetspa.json, scenarios/semi.json, scenarios/dry.json)")
         elif args.cmd == "synthetic":
             b = make_basin(
                 args.directory, args.rows, args.cols, args.steps, args.dt, args.snow, args.seed
@@ -267,6 +307,26 @@ def main(argv: list[str] | None = None) -> int:
             print(f"wrote {b.root} (config.json)")
         elif args.cmd == "evaluate":
             print(json.dumps(_evaluate(args.discharge), indent=2))
+        elif args.cmd == "reference":
+            from rffm_wetspa import reference
+
+            runs = reference.run_reference(
+                args.basin, args.scenario, args.all_scenarios, args.warmup_days
+            )
+            for r in runs:
+                outlet = r.record["evaluation"]["outlet"] or {}
+                score = (
+                    f", AM {outlet['am']:.3f}, NSE {outlet['nse']:.3f}" if "am" in outlet else ""
+                )
+                print(f"{r.name}: {r.result.runtime_seconds:.1f} s{score} -> {r.path}")
+            if args.save_baseline:
+                data = reference.baseline(runs[0].record)
+                args.save_baseline.write_text(json.dumps(data, indent=2) + "\n")
+                print(f"wrote baseline {args.save_baseline}")
+            if args.baseline:
+                return _compare_reference(runs[0].path, args.baseline, args.tolerance)
+        elif args.cmd == "compare-reference":
+            return _compare_reference(args.new, args.baseline, args.tolerance)
         elif args.cmd == "parameters":
             if args.dt_hours < 1:
                 raise ValueError("--dt-hours must be >= 1")

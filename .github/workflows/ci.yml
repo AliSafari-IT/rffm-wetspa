@@ -59,6 +59,13 @@ jobs:
         env:
           RFFM_WETSPA_BIN: ${{ github.workspace }}/bin/wetspa
         run: pytest --cov --cov-report=term-missing
+      - name: Reference run of the synthetic basin, against its baseline
+        env:
+          RFFM_WETSPA_BIN: ${{ github.workspace }}/bin/wetspa
+        run: |
+          rffm-wetspa synthetic /tmp/basins/synthetic --basin --steps 730
+          rffm-wetspa reference /tmp/basins/synthetic --all-scenarios --warmup-days 180 \
+            --baseline python/tests/data/reference_synthetic.json
 
   pestpp:
     name: PEST++ route (pestpp-glm, pestpp-ies, PANTHER)
