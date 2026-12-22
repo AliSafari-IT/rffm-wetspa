@@ -84,6 +84,11 @@ class Progress:
             self._kept["scores_from"] = len(self._scores)
             self._write()
 
+    def stopped(self, runs_left: int) -> None:
+        with self._lock:
+            self._total = self._done + runs_left
+            self._write()
+
     def _write(self) -> None:
         if not self._path:
             return

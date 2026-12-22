@@ -416,6 +416,7 @@ def test_calibration_bundle(tmp_path, wetspa_bin):
 
     assert (data["format"], data["schema"]) == ("rffm-calibration", 1)
     assert data["settings"]["budget"] == 8 and data["settings"]["objective"] == "nse"
+    assert (data["stopped_early"], data["search_runs"]) == (False, 8)
     assert data["periods"]["calibration"] == ["2002-01-09T00:00", "2003-02-12T00:00"]
     assert data["periods"]["validation"] == ["2003-02-13T00:00", "2003-08-31T00:00"]
     assert [r["name"] for r in data["runs"]] == ["reference", "calibrated"]
@@ -479,3 +480,64 @@ def test_sensitivity_without_calibration(tmp_path, wetspa_bin):
     assert data["stages"] == [] and data["periods"]["validation"] is None
     assert all(p["calibrated"] is None for p in data["parameters"])
     assert data["results"]["parameters"]["k_run"] == data["parameters"][0]["reference"]
+
+
+def _stop_after(runs, path):
+    """A progress file whose reader asks to stop after so many runs of the search."""
+
+    class Impatient(_Recorder):
+        def searched(self, run, best):
+            super().searched(run, best)
+            if len(self._scores) == runs:
+                path.touch()
+
+    return Impatient
+
+
+@pytest.mark.parametrize("objective", ["am", "nse", "boxcox_arima"])
+def test_a_stopped_search_keeps_the_best_values(tmp_path, wetspa_bin, objective):
+    config = _split_basin(tmp_path / "basin", 500, 700)
+    stop = tmp_path / "stop"
+    progress = _stop_after(4, stop)(tmp_path / "progress.json")
+    out = tmp_path / "out"
+    options = {"warmup_days": 100, "trajectories": 2, "distributed": False}
+    report = calibrate_basin(
+        config, out, "_2", objective=objective, budget=40, progress=progress, stop_file=stop,
+        **options,
+    )  # fmt: skip
+    # The first of the two searches of Box-Cox was stopped; its best run is scored again.
+    searched = 5 if objective == "boxcox_arima" else 4
+    assert (report["stopped_early"], report["search_runs"]) == (True, searched)
+    assert f"**Stopped early**, after {searched} of 40 runs" in (out / "report.md").read_text()
+    state = progress.last("calibration", "semi")
+    assert len(state["scores"]) == searched
+    assert state["done"] == state["total"]  # the runs that still followed were announced
+    stage = json.loads((out / "calibration.json").read_text())["stages"][0]
+    assert min(f for f, _ in state["scores"][state.get("scores_from", 0) :]) == pytest.approx(
+        stage["objective_value"], rel=1e-4
+    )
+    assert ("analysis" in stage) == (objective != "am")
+    kept = WetSpaConfig.load(out / "calibrated.json").parameters
+    assert {k: getattr(kept, k) for k in stage["parameters"]} == pytest.approx(stage["parameters"])
+    assert report["runs"][-1]["calibration"]["am"] == pytest.approx(state["am"])
+    with pytest.raises(ValueError, match="exists already"):
+        calibrate_basin(config, out, "_2", stop_file=stop, **options)
+
+
+def test_a_stop_after_the_last_run_changes_nothing(tmp_path, wetspa_bin):
+    config = _split_basin(tmp_path / "basin", 500, 700)
+    stop = tmp_path / "stop"
+    report = calibrate_basin(
+        config,
+        tmp_path / "out",
+        "_2",
+        warmup_days=100,
+        trajectories=2,
+        distributed=False,
+        budget=5,
+        progress=_stop_after(5, stop)(tmp_path / "progress.json"),
+        stop_file=stop,
+    )
+    assert stop.exists()
+    assert (report["stopped_early"], report["search_runs"]) == (False, 5)
+    assert "Stopped early" not in (tmp_path / "out" / "report.md").read_text()

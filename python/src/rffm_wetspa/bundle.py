@@ -149,6 +149,9 @@ def build_calibration_bundle(folder: str | Path, include_observed: bool = False)
                 k: report[k]
                 for k in ("method", "objective", "budget", "distributed_budget", "warmup_days")
             },
+            # An older report was never stopped early.
+            "stopped_early": report.get("stopped_early", False),
+            "search_runs": report.get("search_runs"),
             "periods": report["period_limits"],
             "parameters": report["parameter_table"],
             "runs": [

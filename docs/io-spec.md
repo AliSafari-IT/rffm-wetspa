@@ -206,6 +206,7 @@ paths, and holds observed discharge only with `--include-observed`.
 | `format`, `schema` | `"rffm-calibration"` and `1`; `schema` changes only when a key is removed or changes meaning |
 | `created`, `generator`, `title` | UTC time, package version, and the title of the run |
 | `settings` | `method`, `objective`, `budget`, `distributed_budget`, `warmup_days`; `budget` 0 means a sensitivity analysis without calibration |
+| `stopped_early`, `search_runs` | Whether the search was ended with `--stop-file`, and how many model runs the search did (null from an older version) |
 | `periods` | `calibration` and `validation`, each `[start, end]`; `validation` is null without one |
 | `parameters` | List of `name`, `lower`, `upper`, `reference`, `calibrated` (null without a calibration) |
 | `runs` | List of `name` (`reference`/`calibrated`), `model` (`semi`/`distributed`) and the scores in `calibration` and `validation`, AM first |
@@ -262,7 +263,7 @@ a reader always finds a complete one.
 |---|---|
 | `step` | `reference`, `sensitivity`, `calibration` or `validation` |
 | `model` | `semi` or `distributed`; null in the `reference` and `validation` steps, also with `--semi-only` |
-| `done`, `total` | Model runs of this step: finished, and planned. An optimiser can stop before its plan is used up |
+| `done`, `total` | Model runs of this step: finished, and planned. An optimiser can stop before its plan is used up. After a stop with `--stop-file`, `total` counts the runs that still follow |
 | `objective_value`, `am` | Best objective value so far, and the AM of that run; null outside the calibration step. With a Box-Cox objective both start again when λ has been estimated |
 | `scores` | One `[objective value, AM]` for each run of the search, in the order in which the runs ended; null for what could not be computed, such as a failed run. The runs around the search, for example those for the statistics, have none |
 | `scores_from` | Only with a Box-Cox objective: how many of the scores were made with the first λ. Their objective values do not compare with the later ones; their AM does |
@@ -273,6 +274,21 @@ a reader always finds a complete one.
 A key is left out until there is something to tell, and the last five stay until the end. All
 of them are about the calibration period only: the validation period is not looked at before
 the search has ended.
+
+## Stop file
+
+`rffm-wetspa calibrate-basin --stop-file FILE` looks for this file before every run of the
+search. When somebody makes it, no new run begins; those going on still end. The best values
+of the runs that were done are then handled as after a full search: statistics, validation
+runs, report and `calibrated.json`. The report says that the search was stopped, and after how
+many runs.
+
+* The content of the file does not matter. It must not exist when the command starts.
+* One run of the search must have succeeded first, so an earlier request waits for that.
+* A request that comes after the end of the search changes nothing.
+* With `--distributed-budget`, a stopped first search is not followed by the second one.
+* With a Box-Cox objective, a stop before λ is known costs one or two runs more: λ is
+  estimated from the best run, and that run is scored again with it.
 
 ## Exit codes
 
