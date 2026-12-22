@@ -190,7 +190,7 @@ parameters and the scores. `--warmup-days N` leaves the first N days out of the 
 | `rain_mm` | Catchment rainfall per step |
 | `discharge` | Outlet discharge per step (m³/s): `q_m3s` and its parts `qs_m3s`, `qi_m3s`, `qg_m3s`; with `--include-observed` also `q_obs_m3s` (null where missing) |
 | `balance_mm` | Totals over the whole run: `rain_mm`, `et_mm`, `surface_runoff_mm`, `interflow_mm`, `groundwater_flow_mm` |
-| `metrics` | null without usable observations, else `start`, `end`, `warmup_days` and `scores` (the measures of `rffm-wetspa evaluate`, for the outlet; null where undefined) |
+| `metrics` | null without usable observations, else `start` and `end` (the first and last scored step), `warmup_days` and `scores` (the measures of `rffm-wetspa evaluate`, for the outlet; null where undefined) |
 
 Series have six significant digits. Gauges other than the outlet and maps are not included.
 
@@ -212,7 +212,7 @@ paths, and holds observed discharge only with `--include-observed`.
 | `sensitivity` | Morris screening: `method`, `trajectories`, `runs`, `failed_runs`, `rank_by` and `parameters` |
 | `stages` | One per calibration stage, empty without a calibration: `model`, `objective`, `objective_value`, `runs`, and `trace`, a list of `[model runs, best objective value]` |
 | `seconds` | Duration of the whole calibration |
-| `results` | A results bundle (above) of the calibrated run with the model of the last stage; of the semi-distributed reference run without a calibration |
+| `results` | A results bundle (above) of the calibrated run with the model of the last stage; of the semi-distributed reference run without a calibration. Its `metrics` cover the calibration period only; the scores of both periods are in `runs` |
 
 The objective value is minimised: for `nse`, `log_nse`, `kge` and `am` it is 1 minus the
 measure.
@@ -225,7 +225,7 @@ a reader always finds a complete one.
 | Key | Content |
 |---|---|
 | `step` | `reference`, `sensitivity`, `calibration` or `validation` |
-| `model` | `semi` or `distributed`; null in a step that runs both |
+| `model` | `semi` or `distributed`; null in the `reference` and `validation` steps, also with `--semi-only` |
 | `done`, `total` | Model runs of this step: finished, and planned. An optimiser can stop before its plan is used up |
 | `objective_value`, `am` | Best objective value so far, and the AM of that run; null outside the calibration step. With a Box-Cox objective both start again when λ has been estimated |
 

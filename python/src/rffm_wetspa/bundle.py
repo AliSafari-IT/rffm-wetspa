@@ -37,11 +37,15 @@ _NOT_COMPARED = (*PATH_KEYS, "title", "quiet", "gauge_obs_file")
 
 
 def build_bundle(
-    config: WetSpaConfig, include_observed: bool = False, warmup_days: float = 0.0
+    config: WetSpaConfig,
+    include_observed: bool = False,
+    warmup_days: float = 0.0,
+    period: tuple[datetime, datetime] | None = None,
 ) -> dict[str, Any]:
     """The bundle of the run whose outputs are in ``config.output_dir``.
 
-    ``warmup_days`` are left out of the scores, not of the series.
+    ``warmup_days`` are left out of the scores, not of the series. With a ``period`` only
+    its time steps are scored.
     """
     if warmup_days < 0:
         raise ValueError("warm-up days must be >= 0")
@@ -53,7 +57,8 @@ def build_bundle(
     if not q.times:
         raise WetSpaError(f"{out / 'discharge.csv'} has no time steps")
 
-    evaluation = evaluate(result, q.times[0] + timedelta(days=warmup_days), warmup_days)
+    start, end = period or (q.times[0] + timedelta(days=warmup_days), None)
+    evaluation = evaluate(result, start, warmup_days, end)
     scores = evaluation["outlet"]
     if scores is None or "error" in scores:  # no observations, or too few to score
         metrics = None
@@ -129,7 +134,10 @@ def build_calibration_bundle(folder: str | Path, include_observed: bool = False)
     config = config.model_copy(
         update={"model": model, "maps": [], "output_dir": folder / "runs" / f"{name}-{model}"}
     )
-    results = build_bundle(config, include_observed, report["warmup_days"])
+    # Scored over the calibration period only: one score over both periods would hide a
+    # poor validation. The scores of each period are in "runs".
+    start, end = (datetime.fromisoformat(t) for t in report["period_limits"]["calibration"])
+    results = build_bundle(config, include_observed, report["warmup_days"], (start, end))
     return _clean(
         {
             "format": CALIBRATION_FORMAT,

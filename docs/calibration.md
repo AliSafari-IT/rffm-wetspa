@@ -166,8 +166,13 @@ report (issue #20):
 Output folder: `report.md` (goodness of fit as AM, NSE, NSH, NSL, KGE and PBIAS in both
 periods for the reference and calibrated runs; reference and calibrated parameters;
 Morris and local sensitivities), `report.json`, `sensitivity.json`, `calibration.json`,
-`wetspa.json` (the working configuration), `calibrated.json` and `runs/`. `--semi-only`
+`wetspa.json` (the working configuration), `calibrated.json` (with the calibrated values and
+the model they were fitted with) and `runs/`. `--semi-only`
 skips the distributed runs; `--workers` runs models in parallel.
+
+Before the first model run the command checks the periods. Each must lie inside the record,
+start after the warm-up, end after it starts and hold at least three measured flows, and the
+two may not overlap. Otherwise it stops with exit code 2 and says which dates are wrong.
 
 `--budget 0` stops after the sensitivity analysis: it calibrates nothing and writes no
 `calibrated.json`. `--progress FILE` keeps a small JSON file up to date after every model

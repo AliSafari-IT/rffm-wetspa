@@ -137,8 +137,12 @@ def build_record(
     }
 
 
-def _window(ts: TimeSeries, start: datetime | None) -> list[int]:
-    return [i for i, t in enumerate(ts.times) if start is None or t >= start]
+def _window(ts: TimeSeries, start: datetime | None, end: datetime | None = None) -> list[int]:
+    return [
+        i
+        for i, t in enumerate(ts.times)
+        if (start is None or t >= start) and (end is None or t <= end)
+    ]
 
 
 def _scores(sim: list[float], obs: list[float]) -> dict[str, Any]:
@@ -148,9 +152,11 @@ def _scores(sim: list[float], obs: list[float]) -> dict[str, Any]:
         return {"error": str(exc)}
 
 
-def evaluate(result: RunResult, start: datetime | None, warmup_days: float) -> dict[str, Any]:
+def evaluate(
+    result: RunResult, start: datetime | None, warmup_days: float, end: datetime | None = None
+) -> dict[str, Any]:
     q = result.discharge
-    keep = _window(q, start)
+    keep = _window(q, start, end)
     out: dict[str, Any] = {
         "warmup_days": warmup_days,
         "period": [str(q.times[keep[0]]), str(q.times[keep[-1]])] if keep else None,
@@ -162,7 +168,7 @@ def evaluate(result: RunResult, start: datetime | None, warmup_days: float) -> d
         out["outlet"] = _scores([q["q_m3s"][i] for i in keep], [q["q_obs_m3s"][i] for i in keep])
     for gname, g in result.gauges.items():
         if "q_obs_m3s" in g.columns:
-            idx = _window(g, start)
+            idx = _window(g, start, end)
             out["gauges"][gname] = _scores(
                 [g["q_m3s"][i] for i in idx], [g["q_obs_m3s"][i] for i in idx]
             )
