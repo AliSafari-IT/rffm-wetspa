@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DMIP2 testbed: WetSpa against the 2014 paper</title>
+<meta name="claude:search" content="Comparison of the WetSpa hydrological model with published results for the DMIP2 river basins in Oklahoma. Pick a period, a basin and a year to see the AM score per gauge next to the paper, observed and simulated flow, all scores and the parameters used.">
 <style>
 :root{color-scheme:light;--page:#f5f6f7;--surface:#fff;--ink:#191919;--ink2:#5c5c5c;--grid:#e4e4e4;--line:#d5d5d5;--sim:#257de0;--ref:#f47230;--obs:#191919;--band:#f0f1f3}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--page:#111;--surface:#191919;--ink:#efefef;--ink2:#a6a6a6;--grid:#2e2e2e;--line:#3d3d3d;--sim:#338ced;--ref:#e76624;--obs:#efefef;--band:#222}}
@@ -49,7 +50,7 @@ tr.parent td{font-weight:600}
 <p class="sub">AM combines volume, shape and Nash&ndash;Sutcliffe efficiency. 1 is a perfect fit. The basin outlet is in bold in the table below; the others are gauges inside the basin.</p>
 <div class="legend"><span><i class="dot" style="background:var(--sim)"></i>This model</span><span><i class="dot" style="background:var(--ref)"></i>2014 paper</span></div>
 <div class="plot" id="am"></div></section>
-<section><h2 id="hydroTitle"></h2><p class="sub">Daily mean flow at the basin outlet, m&sup3;/s. The scores use the hourly flows.</p>
+<section><h2 id="hydroTitle"></h2><p id="peak"></p><p class="sub">Daily mean flow at the basin outlet, m&sup3;/s. The scores use the hourly flows.</p>
 <div class="legend"><span><i class="key" style="border-color:var(--obs)"></i>Observed</span><span><i class="key" style="border-color:var(--sim)"></i>Simulated</span></div>
 <div class="plot" id="hydro"></div></section>
 <section><h2>All scores</h2><div class="scroll"><table><thead><tr><th>Gauge</th><th>AM</th><th>AM, paper</th><th>Category</th><th>Category, paper</th><th>NSE</th><th>Volume error</th><th>Hours observed</th></tr></thead><tbody id="rows"></tbody></table></div></section>
@@ -99,6 +100,8 @@ function drawHydro(){const box=$("hydro"),bn=$("basin").value,d=D[bn],p=R.period
  const t0=Date.parse(d.start),a=yr==="all"?Date.parse(p[0]):Date.UTC(+yr,9,1),b=yr==="all"?Date.parse(p[1]):Date.UTC(+yr+1,8,30);
  const i0=Math.round((a-t0)/DAY),i1=Math.min(d.simulated.length-1,Math.round((b-t0)/DAY)),n=i1-i0;
  const W=box.clientWidth,H=320,L=48,Rr=8,T=10,B=26;let m=0;for(let i=i0;i<=i1;i++)m=Math.max(m,d.simulated[i],d.observed[i]||0);
+ const hi=v=>{let h=0;for(let i=i0;i<=i1;i++)h=Math.max(h,v[i]||0);return f(h,0)};
+ $("peak").textContent=`Highest daily flow in this view: ${hi(d.observed)} m³/s observed, ${hi(d.simulated)} m³/s simulated.`;
  const raw=m/4||1,mag=10**Math.floor(Math.log10(raw)),step=[1,2,5,10].map(k=>k*mag).find(k=>k>=raw),top=Math.ceil(m/step)*step||1;
  const x=i=>L+(W-L-Rr)*(i-i0)/n,y=v=>T+(H-T-B)*(1-v/top);
  const s=el(box,"svg",{viewBox:`0 0 ${W} ${H}`,height:H,tabindex:0,role:"img","aria-label":"Observed and simulated daily flow. Use the arrow keys to read single days."});

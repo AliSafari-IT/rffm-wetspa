@@ -36,22 +36,24 @@ AM at the basin outlets, 100 m cells:
 
 | Basin | Period | Paper | Distributed | Semi-distributed |
 |---|---|---|---|---|
-| Illinois River at Tahlequah | calibration | 0.87 excellent | – | 0.58 good |
-| Illinois River at Tahlequah | validation | 0.74 very good | – | 0.56 good |
-| Illinois River at Siloam Springs | calibration | 0.82 very good | – | 0.54 poor |
-| Illinois River at Siloam Springs | validation | 0.60 good | – | 0.50 poor |
+| Illinois River at Tahlequah | calibration | 0.87 excellent | 0.57 good | 0.58 good |
+| Illinois River at Tahlequah | validation | 0.74 very good | 0.53 poor | 0.56 good |
+| Illinois River at Siloam Springs | calibration | 0.82 very good | 0.52 poor | 0.54 poor |
+| Illinois River at Siloam Springs | validation | 0.60 good | 0.46 poor | 0.50 poor |
 | Baron Fork River at Eldon | calibration | 0.70 very good | 0.47 poor | 0.47 poor |
 | Baron Fork River at Eldon | validation | 0.69 good | 0.44 poor | 0.45 poor |
-| Elk River at Tiff City | calibration | 0.63 good | – | 0.32 very poor |
-| Elk River at Tiff City | validation | 0.54 poor | – | 0.35 very poor |
-| Blue River at Blue | calibration | 0.66 good | – | 0.49 poor |
-| Blue River at Blue | validation | 0.58 good | – | 0.47 poor |
+| Elk River at Tiff City | calibration | 0.63 good | 0.31 very poor | 0.32 very poor |
+| Elk River at Tiff City | validation | 0.54 poor | 0.34 very poor | 0.35 very poor |
+| Blue River at Blue | calibration | 0.66 good | 0.52 poor | 0.49 poor |
+| Blue River at Blue | validation | 0.58 good | 0.49 poor | 0.47 poor |
 
-The target is met for 0 of 2 distributed results and 0 of 10 semi-distributed ones. The
-volumes are mostly right, the flood peaks are not. At Eldon the distributed model gives a
+The target is met for 0 of 10 distributed results and 0 of 10 semi-distributed ones. The
+fully distributed model does not do better than the semi-distributed one. Volume
+errors are within 35 %, except on the Elk River, where 59 % of the flow is missing.
+The main problem is the flood peaks. At Eldon the distributed model gives a
 highest hourly flow of 130 m³/s where 1 543 m³/s was observed, and surface runoff is
 0.2 mm/yr. With the published exponent (m1 = 14.2) a soil near field capacity, about half
-of saturation, sheds almost nothing, so nearly all water leaves as groundwater flow.
+of saturation, sheds almost nothing, so most of the water leaves slowly, as groundwater flow.
 
 What was checked, with the semi-distributed model (calibration / validation AM):
 
