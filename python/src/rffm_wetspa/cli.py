@@ -373,6 +373,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="add monthly measured and simulated flow of the best run to that file",
     )
+    p.add_argument(
+        "--stop-file",
+        type=Path,
+        metavar="FILE",
+        help="when this file appears, end the search and go on with the best values so far",
+    )
 
     p = sub.add_parser(
         "bundle-calibration",
@@ -514,6 +520,7 @@ def main(argv: list[str] | None = None) -> int:
                 workers=args.workers,
                 seed=args.seed,
                 progress=Progress(args.progress, args.progress_monthly),
+                stop_file=args.stop_file,
             )
         elif args.cmd == "bundle-calibration":
             from rffm_wetspa.bundle import build_calibration_bundle, write_bundle

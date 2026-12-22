@@ -19,6 +19,7 @@ from rffm_wetspa.calibration.analysis import Analysis, analyse
 from rffm_wetspa.calibration.objectives import Objective, boxcox, boxcox_lambda, fit_ar
 from rffm_wetspa.calibration.optimizers import (
     METHOD_NAMES,
+    STOPPED,
     Evaluation,
     MapFn,
     minimize,
@@ -31,7 +32,6 @@ from rffm_wetspa.runner import WetSpaError, run
 Period = tuple[datetime, datetime]
 
 
-#: Called with the objective value and the AM of each new best run.
 @dataclass(frozen=True)
 class SearchRun:
     """One model run of the search, over the calibration period only."""
@@ -52,6 +52,9 @@ class SearchWatcher(Protocol):
 
     def new_objective(self) -> None:
         """From here on the objective values do not compare with the earlier ones."""
+
+    def stopped(self, runs_left: int) -> None:
+        """The search ended early on request. So many runs with the best values still follow."""
 
 
 #: A simulator maps parameter values to (times, simulated, observed) discharge.
@@ -140,11 +143,16 @@ class CalibrationResult:
     runs: int
     seconds: float
     message: str
+    search_runs: int  # of `runs`, those of the search itself
     calibration: dict
     validation: dict | None
     trace: list[tuple[int, float]] = field(default_factory=list)
     lambda_history: list[float] = field(default_factory=list)
     analysis: Analysis | None = None
+
+    @property
+    def stopped_early(self) -> bool:
+        return self.message == STOPPED
 
     @property
     def method_name(self) -> str:
@@ -162,6 +170,8 @@ class CalibrationResult:
             "runs": self.runs,
             "seconds": round(self.seconds, 3),
             "message": self.message,
+            "search_runs": self.search_runs,
+            "stopped_early": self.stopped_early,
             "calibration": self.calibration,
             "validation": self.validation,
             "trace": [list(t) for t in self.trace],
@@ -186,6 +196,7 @@ def calibrate(
     analyse_result: bool = True,
     auto_lambda: bool = False,
     watcher: SearchWatcher | None = None,
+    stop: Callable[[], bool] | None = None,
     **options: object,
 ) -> CalibrationResult:
     """Calibrate the parameters in `specs` against the observed discharge.
@@ -196,6 +207,10 @@ def calibrate(
     transformation parameter is estimated as in the thesis: a first calibration with
     λ = 1 (plain least squares) on 40 % of the budget, the maximum-likelihood λ of its
     residuals, then a calibration with that λ from the first optimum.
+
+    When `stop` returns true, the search ends after the runs that are going on, and the best
+    values so far are the result, with their statistics. If that happens in the first
+    calibration with λ = 1, λ is still estimated and its best set is run with it.
     """
     obj = Objective(objective) if isinstance(objective, str) else objective
     model = getattr(getattr(simulator, "config", None), "model", None)
@@ -223,6 +238,7 @@ def calibrate(
                 extras0,
                 options,
                 watcher,
+                stop,
             )
             best_vals = r1[0]
             times, sim, obs = simulator({k: best_vals[k] for k in p_names})
@@ -246,6 +262,7 @@ def calibrate(
                 _initial_extras(simulator, specs, obj, calibration, best_vals),
                 options,
                 watcher,
+                stop,
             )
             trace = r1[4] + [(n + r1[2], f) for n, f in res[4]]
             res = (res[0], res[1], res[2] + r1[2], res[3], trace)
@@ -264,10 +281,14 @@ def calibrate(
                 extras0,
                 options,
                 watcher,
+                stop,
             )
         best, f_best, nfev, message, trace = res
         values = {k: best[k] for k in p_names}
         extras = {k: best[k] for k in obj.extra_names}
+        with_statistics = analyse_result and obj.least_squares
+        if watcher and message == STOPPED:
+            watcher.stopped(1 + (len(specs) + len(extras) if with_statistics else 0))
         times, sim, obs = simulator(values)
         s_c, o_c = _window(times, calibration, sim, obs)
         cal_scores = _scores(s_c, o_c)
@@ -284,7 +305,7 @@ def calibrate(
                 ]
             )
         analysis = None
-        if analyse_result and obj.least_squares:
+        if with_statistics:
             all_specs = list(specs) + _extra_specs(obj)
             names = [s.name for s in all_specs]
 
@@ -313,6 +334,7 @@ def calibrate(
         runs=runs,
         seconds=time.monotonic() - started,
         message=message,
+        search_runs=nfev,
         calibration=cal_scores,
         validation=val_scores,
         trace=trace,
@@ -428,6 +450,7 @@ def _optimise(
     extras0: list[float],
     options: dict,
     watcher: SearchWatcher | None = None,
+    stop: Callable[[], bool] | None = None,
 ) -> tuple[dict[str, float], float, int, str, list[tuple[int, float]]]:
     all_specs = list(specs) + _extra_specs(obj)
     n_model = len(specs)
@@ -461,7 +484,7 @@ def _optimise(
         return Evaluation(f, r)
 
     x0 = x0_model + [s.to_unit(v) for s, v in zip(_extra_specs(obj), extras0, strict=True)]
-    res = minimize(evaluate, len(all_specs), method, budget, x0, seed, map_fn, **options)
+    res = minimize(evaluate, len(all_specs), method, budget, x0, seed, map_fn, stop, **options)
     best = {s.name: s.from_unit(v) for s, v in zip(all_specs, res.x, strict=True)}
     return best, res.f, res.nfev, res.message, res.trace
 

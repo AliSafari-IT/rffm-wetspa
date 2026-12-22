@@ -299,6 +299,15 @@ def report_markdown(report: dict) -> str:
             if report["budget"]
             else "* Sensitivity analysis only, without a calibration"
         ),
+        *(
+            [
+                f"* **Stopped early**, after {report['search_runs']} of "
+                f"{report['budget'] + report['distributed_budget']} runs of the search. "
+                "The calibrated values are the best of those runs."
+            ]
+            if report["stopped_early"]
+            else []
+        ),
         "",
         "AM is the aggregated measure, NSH the Nash-Sutcliffe efficiency of high flows and "
         "NSL that of log flows (low flows); see `metrics.py`.",
@@ -377,11 +386,14 @@ def calibrate_basin(
     executable: Path | None = None,
     log: Callable[[str], None] = _say,
     progress: Progress | None = None,
+    stop_file: Path | None = None,
 ) -> dict:
     """Run the whole workflow and write the report; returns ``report.json``'s content.
 
     With ``budget`` 0 it stops after the sensitivity analysis and calibrates nothing. With
     ``no_validation`` the second tables of ``validation_suffix`` only make the record longer.
+    When ``stop_file`` appears, the search ends after the run that is going on, and everything
+    after it is done with the best values so far.
     """
     started = time.monotonic()
     names = list(cal.DEFAULT_PARAMETERS if params is None else params)
@@ -397,6 +409,10 @@ def calibrate_basin(
         if not budget:
             raise ValueError("a distributed budget needs a semi-distributed budget first")
         cal.check_budget(method, obj, distributed_budget, len(names), auto_lambda)
+    if stop_file and stop_file.exists():
+        raise ValueError(
+            f"{stop_file} exists already, so the search would stop at once. Remove it."
+        )
     progress = progress or Progress()
     exe = Path(executable or find_executable()).resolve()
     output = Path(output).resolve()
@@ -478,14 +494,18 @@ def calibrate_basin(
                 workers=workers,
                 auto_lambda=auto_lambda,
                 watcher=progress,
+                stop=stop_file.exists if stop_file else None,
             )
             stages.append(result.to_dict())
+            if result.stopped_early:
+                log(f"search stopped early, after {result.search_runs} runs")
+                break
         (output / "calibration.json").write_text(
             json.dumps({"stages": stages}, indent=2, default=str) + "\n"
         )
         # With the model of the last stage: the values are fitted to that one.
         calibrated = cal.calibrated_config(  # type: ignore[arg-type]
-            cfg.model_copy(update={"model": stage_plan[-1][0]}), result
+            cfg.model_copy(update={"model": stages[-1]["model"]}), result
         )
         calibrated.save(output / "calibrated.json")
 
@@ -520,6 +540,8 @@ def calibrate_basin(
         "objective": objective,
         "budget": budget,
         "distributed_budget": distributed_budget if distributed else 0,
+        "stopped_early": result is not None and result.stopped_early,
+        "search_runs": sum(s["search_runs"] for s in stages),
         "parameter_table": [
             {
                 "name": s.name,
