@@ -442,6 +442,7 @@ def calibrate_basin(
     )
     sens = morris(sim, specs, trajectories, levels, cal_p, seed, workers, rank_by)
     (output / "sensitivity.json").write_text(json.dumps(sens.to_dict(), indent=2) + "\n")
+    progress.sensitivity(sens)
     log("sensitivity ranking: " + ", ".join(sens.ranking()))
 
     result = None
@@ -476,7 +477,7 @@ def calibrate_basin(
                 seed=seed,
                 workers=workers,
                 auto_lambda=auto_lambda,
-                on_best=progress.best,
+                watcher=progress,
             )
             stages.append(result.to_dict())
         (output / "calibration.json").write_text(

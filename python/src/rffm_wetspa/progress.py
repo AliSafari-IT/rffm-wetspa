@@ -12,16 +12,30 @@ import math
 import os
 import threading
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+from rffm_wetspa.monthly import by_month
+
+if TYPE_CHECKING:
+    from rffm_wetspa.calibration import SearchRun
+    from rffm_wetspa.calibration.sensitivity import SensitivityResult
 
 
 class Progress:
     """Counts the model runs of one step at a time. Without a path it does nothing.
 
+    It also keeps the score of every run of the search, the best values so far and the
+    sensitivity (a :class:`~rffm_wetspa.calibration.SearchWatcher`). Those stay in the file
+    until the end. Nothing in it comes from the validation period.
+
     Model runs may end in several threads at once, so every change holds the lock.
     """
 
-    def __init__(self, path: str | Path | None = None) -> None:
+    def __init__(self, path: str | Path | None = None, monthly: bool = False) -> None:
         self._path = Path(path) if path else None
+        self._monthly = monthly
+        self._scores: list[list[float | None]] = []
+        self._kept: dict[str, object] = {}
         self._lock = threading.Lock()
         self._state: dict[str, object] = {}
         self._done = self._total = 0
@@ -43,13 +57,31 @@ class Progress:
             self._done += 1
             self._write()
 
-    def best(self, objective_value: float, am: float) -> None:
-        """The best run so far: the minimised objective value, and its AM."""
+    def sensitivity(self, result: SensitivityResult) -> None:
+        """How much AM changes when a parameter moves through its range."""
         with self._lock:
-            self._state |= {
-                "objective_value": objective_value if math.isfinite(objective_value) else None,
-                "am": am if math.isfinite(am) else None,
-            }
+            self._kept["sensitivity"] = [
+                {"name": p.name, "am": _short(p.mu_star["am"])} for p in result.parameters
+            ]
+            self._write()
+
+    def searched(self, run: SearchRun, best: bool) -> None:
+        with self._lock:
+            self._scores.append([_short(run.objective_value), _short(run.am)])
+            if best:
+                self._state |= {
+                    "objective_value": _finite(run.objective_value),
+                    "am": _finite(run.am),
+                }
+                self._kept["best_parameters"] = {k: _short(v) for k, v in run.parameters.items()}
+                if self._monthly:
+                    self._kept["monthly"] = _monthly(run)
+            self._write()
+
+    def new_objective(self) -> None:
+        with self._lock:
+            self._state |= {"objective_value": None, "am": None}
+            self._kept["scores_from"] = len(self._scores)
             self._write()
 
     def _write(self) -> None:
@@ -57,9 +89,33 @@ class Progress:
             return
         # The plan is an estimate: an optimiser can stop early or need a run more.
         data = self._state | {"done": self._done, "total": max(self._total, self._done)}
+        data |= self._kept
+        if self._scores:
+            data["scores"] = self._scores
         part = self._path.with_name(self._path.name + ".part")
         # Hours of model runs must not be lost because, say, a reader has the file open on
         # Windows. The next model run writes it again.
         with contextlib.suppress(OSError):
             part.write_text(json.dumps(data) + "\n", encoding="utf-8")
             os.replace(part, self._path)
+
+
+def _finite(value: float) -> float | None:
+    return value if math.isfinite(value) else None
+
+
+def _short(value: float) -> float | None:
+    """Enough digits for a chart. A long search writes thousands of these after every run."""
+    return float(f"{value:.5g}") if math.isfinite(value) else None
+
+
+def _monthly(run: SearchRun) -> dict[str, list]:
+    measured = [v if v >= 0 else math.nan for v in run.observed]  # negative means missing
+    simulated = by_month(run.times, run.simulated)
+    observed = by_month(run.times, measured)
+    months = sorted({(t.year, t.month) for t in run.times})
+    return {
+        "months": [f"{y:04d}-{m:02d}" for y, m in months],
+        "observed_m3s": [_short(observed.get(m, math.nan)) for m in months],
+        "simulated_m3s": [_short(simulated.get(m, math.nan)) for m in months],
+    }

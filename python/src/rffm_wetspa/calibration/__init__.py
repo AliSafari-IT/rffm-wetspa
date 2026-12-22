@@ -9,6 +9,8 @@ Choose the parameters and their ranges (:func:`parameter_specs`), an objective
 from rffm_wetspa.calibration.analysis import Analysis, ParameterStatistics
 from rffm_wetspa.calibration.calibrate import (
     CalibrationResult,
+    SearchRun,
+    SearchWatcher,
     WetSpaSimulator,
     calibrate,
     calibrated_config,
@@ -47,6 +49,8 @@ __all__ = [
     "Objective",
     "ParameterSpec",
     "ParameterStatistics",
+    "SearchRun",
+    "SearchWatcher",
     "WetSpaSimulator",
     "arima_disturbances",
     "boxcox",

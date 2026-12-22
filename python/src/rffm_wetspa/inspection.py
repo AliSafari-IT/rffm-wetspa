@@ -12,7 +12,7 @@ import hashlib
 import json
 import math
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from itertools import groupby, pairwise
@@ -22,6 +22,7 @@ from typing import Any
 from rffm_wetspa import __version__
 from rffm_wetspa.config import GRID_KEYS, PATH_KEYS, WetSpaConfig
 from rffm_wetspa.gridded import header_path
+from rffm_wetspa.monthly import MIN_SHARE, by_month
 from rffm_wetspa.parameters import GLOBAL_PARAMETERS
 from rffm_wetspa.reference import _clean, _inputs
 from rffm_wetspa.workflow import find_validation_table, number, row_time
@@ -42,8 +43,6 @@ MIN_DIFFERENT = 10
 #: In simulated rivers whose yearly flow varies by 40 % this finds a doubling in about 8 of
 #: 10 records, and warns without a cause in about 1 of 10. A warning costs one tick.
 JUMP_RATIO, JUMP_DEVIATIONS, JUMP_YEARS = 1.5, 1.5, 3
-#: Share of a month's or a year's steps that must have a value for its mean or total.
-MIN_SHARE = 0.8
 
 REQUIRED_GRIDS = (
     "watershed link runoff_co fieldcap porosity conductivity poreindex depression interc_max "
@@ -206,7 +205,7 @@ def inspect_basin(
         "parameters": _parameters(config),
         "findings": list(found),
         "fingerprint": _fingerprint(config, files, validation_suffix),
-        "monthly": _monthly(series, flow, config.dt_hours) if monthly else None,
+        "monthly": _monthly(series, flow) if monthly else None,
     }
     return _clean(report)
 
@@ -600,12 +599,12 @@ def _fingerprint(config: WetSpaConfig, files: Iterable[Path], suffix: str | None
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def _monthly(series: Sequence[Series], flow: Series | None, dt_hours: int) -> dict[str, Any]:
+def _monthly(series: Sequence[Series], flow: Series | None) -> dict[str, Any]:
     """Monthly totals of rain and evaporation (mean of the stations) and mean flow."""
     tables = {
-        "precipitation_mm": (_find(series, "precipitation"), sum),
-        "evaporation_mm": (_find(series, "evaporation"), sum),
-        "flow_m3s": (flow, None),
+        "precipitation_mm": (_find(series, "precipitation"), True),
+        "evaporation_mm": (_find(series, "evaporation"), True),
+        "flow_m3s": (flow, False),
     }
     months = sorted({(t.year, t.month) for s, _ in tables.values() if s for t in s.times})
     out: dict[str, Any] = {"months": [f"{y:04d}-{m:02d}" for y, m in months]}
@@ -613,30 +612,12 @@ def _monthly(series: Sequence[Series], flow: Series | None, dt_hours: int) -> di
         if s is None or not s.columns:
             out[name] = None
             continue
-        stations = [_by_month(s.times, c, dt_hours, total) for c in s.columns]
+        stations = [by_month(s.times, c, total) for c in s.columns]
         values = []
         for month in months:
             known = [v for st in stations if (v := st.get(month)) is not None]
             values.append(float(f"{sum(known) / len(known):.4g}") if known else None)
         out[name] = values
-    return out
-
-
-def _by_month(
-    times: Sequence[datetime], values: Sequence[float], dt_hours: int, total: Callable | None
-) -> dict[tuple[int, int], float]:
-    groups: dict[tuple[int, int], list[float]] = defaultdict(list)
-    sizes: Counter[tuple[int, int]] = Counter()
-    for t, v in zip(times, values, strict=True):
-        sizes[(t.year, t.month)] += 1
-        if not math.isnan(v):
-            groups[(t.year, t.month)].append(v)
-    out = {}
-    for month, known in groups.items():
-        if len(known) >= MIN_SHARE * sizes[month]:
-            mean = sum(known) / len(known)
-            # The total is that of all the month's steps in the table.
-            out[month] = mean * sizes[month] if total else mean
     return out
 
 
