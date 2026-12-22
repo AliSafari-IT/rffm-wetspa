@@ -208,6 +208,8 @@ def calibrate(
             lam = boxcox_lambda(s_c, o_c, obj.offset)
             lam_hist = [1.0, lam]
             obj = Objective(obj.kind, lam, obj.offset, obj.arima, obj.extras_bounds)
+            if on_best:
+                on_best(math.inf, math.nan)  # values with another λ do not compare
             x0_model = [s.to_unit(best_vals[s.name]) for s in specs]
             res = _optimise(
                 simulator,
@@ -326,22 +328,23 @@ def check_budget(
     auto_lambda: bool = False,
 ) -> None:
     """Refuse a combination that cannot work, before any model run."""
-    if budget < 2:
-        raise ValueError("budget must be at least 2 model runs")
+    needed = 2
     if method == "gml":
         if not objective.least_squares:
             raise ValueError(
                 f"gml needs a sum of squares (sse, nse, boxcox or boxcox_arima), "
                 f"not {objective.kind}"
             )
-        # One run at the start, one per parameter, and one to try a step.
-        needed = n_parameters + len(objective.extra_names) + 2
-        least = needed
-        if objective.kind.startswith("boxcox") and auto_lambda:
-            while _first_budget(least) < needed:
-                least += 1
-        if budget < least:
-            raise ValueError(f"gml needs at least {least} model runs for these parameters")
+        # One run at the start, one per parameter, and three to try a step.
+        needed = n_parameters + len(objective.extra_names) + 4
+    least = needed
+    if objective.kind.startswith("boxcox") and auto_lambda:  # two calibrations
+        while min(_first_budget(least), least - _first_budget(least)) < needed:
+            least += 1
+    if budget < least:
+        raise ValueError(
+            f"{method} with {objective.kind} needs a budget of at least {least} model runs"
+        )
 
 
 def _am(sim: list[float], obs: list[float]) -> float:

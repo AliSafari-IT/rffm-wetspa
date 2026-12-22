@@ -106,6 +106,9 @@ def test_a_progress_file_that_cannot_be_written_stops_nothing(tmp_path):
     progress = Progress(tmp_path / "progress.json")
     progress.start("reference", 1)
     progress.run_done()
+    (tmp_path / "file").touch()
+    with pytest.raises(ValueError, match="cannot create the folder"):
+        Progress(tmp_path / "file" / "progress.json")
 
 
 @pytest.mark.parametrize(
@@ -114,9 +117,11 @@ def test_a_progress_file_that_cannot_be_written_stops_nothing(tmp_path):
         ({"budget": 1}, "at least 2"),
         ({"budget": -5}, "at least 2"),
         ({"method": "gml", "objective": "am"}, "sum of squares"),
-        ({"method": "gml", "budget": 5}, "gml needs at least 8"),
+        ({"method": "gml", "budget": 5}, "at least 10"),
+        ({"method": "gml", "budget": 9}, "at least 10"),
         # 40 % of the budget goes to the calibration that gives lambda
-        ({"method": "gml", "objective": "boxcox", "budget": 19}, "gml needs at least 20"),
+        ({"method": "gml", "objective": "boxcox", "budget": 24}, "at least 25"),
+        ({"objective": "boxcox", "budget": 3}, "at least 4"),
         ({"budget": 0, "distributed_budget": 5}, "semi-distributed budget first"),
         ({"distributed_budget": 1}, "at least 2"),
     ],

@@ -26,7 +26,10 @@ class Progress:
         self._state: dict[str, object] = {}
         self._done = self._total = 0
         if self._path:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                self._path.parent.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                raise ValueError(f"cannot create the folder of {self._path}: {exc}") from exc
 
     def start(self, step: str, total: int, model: str | None = None) -> None:
         """Begin a step with the planned number of model runs."""
