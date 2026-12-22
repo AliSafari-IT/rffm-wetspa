@@ -47,7 +47,7 @@ pull request and say why in its description.
 |---|---|---|---|
 | synthetic | Generated: `rffm-wetspa synthetic DIR --basin` (nested, 3 subbasins, 730 daily steps; scenarios `semi` and `dry`) | `rffm-wetspa reference DIR --all-scenarios --warmup-days 180` | [`python/tests/data/reference_synthetic.json`](../python/tests/data/reference_synthetic.json), checked in CI on every push |
 | project1 | Private, outside the repositories (`testbasins/project1/`) | `rffm-wetspa import-legacy path/to/project1 -o testbasins/project1/run/wetspa.json --output-dir output`, then `rffm-wetspa reference testbasins/project1 --warmup-days 365` | Kept with the basin data, never committed |
-| DMIP2 Oklahoma | From the pipeline's DMIP2 import and `rffm-maps package` (#10, pipeline#7) | `rffm-wetspa reference basins/<dmip2 basin> --warmup-days 366` (warm-up 1995-10-01 to 1996-09-30) | Once the data are prepared |
+| DMIP2 Oklahoma | [`testbeds/dmip2/`](../testbeds/dmip2/), five parent basins with their interior gauges, hourly 1995–2006 | `rffm-wetspa testbed testbeds/dmip2 --data DIR`, see [dmip2-testbed.md](dmip2-testbed.md) | `testbeds/dmip2/baseline.json`, checked every week |
 
 project1's legacy parameter set does not fit the observed discharge
 ([benchmarks.md](benchmarks.md)); its reference run documents that starting point, and

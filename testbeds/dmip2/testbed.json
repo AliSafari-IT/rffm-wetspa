@@ -1,0 +1,21 @@
+{
+  "title": "DMIP2 Oklahoma testbed",
+  "periods": {
+    "calibration": ["1996-10-01", "2002-09-30"],
+    "validation": ["2002-10-01", "2006-09-30"]
+  },
+  "tolerance": 1e-4,
+  "parameter_sets": {
+    "illinois2015": {
+      "source": "Safari & De Smedt (2015), J. Hydrol. Eng., Table 3: least-squares calibration at Tahlequah (talo2), 1996-2002",
+      "values": {"k_run": 7.946, "p_max": 23.69, "k_ep": 1.0284, "g_max": 300.0, "ki": 6.39, "kg": 0.00305}
+    }
+  },
+  "basins": {
+    "talo2": {"parameters": "illinois2015", "published_am": {"calibration": 0.877, "validation": 0.737}},
+    "sloa4": {"parameters": "illinois2015"},
+    "eldo2": {"parameters": "illinois2015"},
+    "tifm7": {"parameters": "illinois2015"},
+    "bluo2": {"parameters": "illinois2015"}
+  }
+}

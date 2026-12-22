@@ -1,0 +1,65 @@
+name: DMIP2 testbed
+
+# The five DMIP2 parent basins, hourly 1995-2006, against testbeds/dmip2/baseline.json
+# (docs/dmip2-testbed.md). Too slow for every push: a distributed run takes up to an hour.
+on:
+  schedule:
+    - cron: "17 3 * * 6"  # Saturday 03:17 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - testbeds/dmip2/**
+      - .github/workflows/dmip2-testbed.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dmip2-testbed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testbed:
+    name: ${{ matrix.basin }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        basin: [talo2, sloa4, eldo2, tifm7, bluo2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Build the model
+        run: |
+          sudo apt-get update && sudo apt-get install -y gfortran cmake
+          cmake -S core -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
+          python -m pip install -e python
+      - name: Unpack the basin
+        env:
+          BASIN: ${{ matrix.basin }}
+        run: |
+          (cd testbeds/dmip2/data && grep " $BASIN.tar.xz$" SHA256SUMS | sha256sum -c -)
+          mkdir data && tar -xJf "testbeds/dmip2/data/$BASIN.tar.xz" -C data
+      - name: Run and compare with the baseline
+        env:
+          RFFM_WETSPA_BIN: ${{ github.workspace }}/build/wetspa
+          BASIN: ${{ matrix.basin }}
+        run: |
+          rffm-wetspa testbed testbeds/dmip2 --data data --basin "$BASIN" \
+            --model semi --model distributed --workers 2 -o out
+      - name: Report
+        if: always()
+        run: cat out/report.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dmip2-${{ matrix.basin }}
+          path: |
+            out/report.md
+            out/scores.json
+            out/*/gauges.csv
+          retention-days: 30

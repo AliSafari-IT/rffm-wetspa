@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from rffm_wetspa import calibration as cal
-from rffm_wetspa import metrics
+from rffm_wetspa import metrics, testbed
 from rffm_wetspa import parameters as global_parameters
 from rffm_wetspa.calibration.sensitivity import MEASURES
 from rffm_wetspa.config import WetSpaConfig
@@ -17,6 +17,7 @@ from rffm_wetspa.legacy import import_project
 from rffm_wetspa.results import read_timeseries, split_gauges
 from rffm_wetspa.runner import WetSpaError, run
 from rffm_wetspa.synthetic import make_basin, make_basin_folder
+from rffm_wetspa.testbed import VARIANTS
 
 
 def _evaluate(path: Path) -> dict:
@@ -32,6 +33,27 @@ def _evaluate(path: Path) -> dict:
     if not scores:
         raise WetSpaError(f"{path} has no observed discharge column")
     return scores
+
+
+def _testbed(args: argparse.Namespace) -> int:
+    bed = testbed.load(args.folder)
+    results = testbed.run_testbed(
+        bed, args.data, args.output, args.basin, args.model or ["semi"], args.workers, print
+    )
+    path = args.folder / "baseline.json"
+    baseline = json.loads(path.read_text()) if path.exists() else {}
+    diffs = None
+    if args.save_baseline:
+        for variant, basins in results.items():
+            baseline.setdefault(variant, {}).update(basins)
+        path.write_text(json.dumps(baseline, indent=1) + "\n")
+    else:
+        diffs = testbed.compare(results, baseline, bed["tolerance"])
+    report = testbed.report_markdown(bed, results, diffs)
+    (args.output / "report.md").write_text(report, encoding="utf-8")
+    (args.output / "scores.json").write_text(json.dumps(results, indent=1) + "\n")
+    print(report)
+    return 1 if diffs else 0
 
 
 def _period(text: str | None) -> tuple[datetime, datetime] | None:
@@ -267,6 +289,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tolerance", type=float, default=1e-6)
 
     p = sub.add_parser(
+        "testbed",
+        help="run a testbed (testbeds/dmip2) and compare its scores with the baseline",
+    )
+    p.add_argument("folder", type=Path, help="folder with testbed.json and baseline.json")
+    p.add_argument("--data", type=Path, required=True, help="folder with <basin>/run/wetspa.json")
+    p.add_argument("--basin", action="append", help="only this basin (repeatable)")
+    p.add_argument("--model", action="append", choices=VARIANTS, help="default: semi (fast)")
+    p.add_argument("--workers", type=int, default=1, help="basins run in parallel")
+    p.add_argument("-o", "--output", type=Path, default=Path("testbed-output"))
+    p.add_argument(
+        "--save-baseline", action="store_true", help="accept the scores as the new baseline"
+    )
+
+    p = sub.add_parser(
         "parameters", help="global parameters: a-priori values and ranges for a time step"
     )
     p.add_argument("--dt-hours", type=int, default=24, help="model time step (h)")
@@ -442,6 +478,8 @@ def main(argv: list[str] | None = None) -> int:
                 return _compare_reference(runs[0].path, args.baseline, args.tolerance)
         elif args.cmd == "compare-reference":
             return _compare_reference(args.new, args.baseline, args.tolerance)
+        elif args.cmd == "testbed":
+            return _testbed(args)
         elif args.cmd == "parameters":
             if args.dt_hours < 1:
                 raise ValueError("--dt-hours must be >= 1")

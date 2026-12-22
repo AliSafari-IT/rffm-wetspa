@@ -26,7 +26,7 @@ Symbols: the papers call the global parameters m1…m6; in the code they are
 | 5 | Predictive uncertainty (low, medium and high flows, largest peak) | [T] ch. 4.4 | 4 | Issue #13 |
 | 6 | Runoff coefficient for high flows (antecedent effective rainfall) | [T] Eq. 4.14, [J2] Eq. 3 | – | **Implemented** (`runoff_scheme = 'antecedent'`); to be evaluated on DMIP2, #8 |
 | 7 | Per-subbasin baseflow recession from Boussinesq | [T] ch. 5, [J2] Eq. 4–9 | 2 | Issue #9 |
-| 8 | DMIP2 Oklahoma testbed: data, set-up, reproduction targets | [J1], [J2], [S] | 2, data pipeline | Issue #10, data-pipeline #7 |
+| 8 | DMIP2 Oklahoma testbed: data, set-up, reproduction targets | [J1], [J2], [S] | 2, data pipeline | Running ([dmip2-testbed.md](dmip2-testbed.md)); talo2 does not reach the published AM yet, #10 |
 | 9 | Nested-basin validation: calibrate parent, predict interior points as ungauged | [J2] | 2, 4, 8 | Issue #11 |
 | 10 | Benchmarks against lumped models | [S] | 3, 8 | Issue #14 |
 
@@ -176,8 +176,9 @@ The DMIP2 Oklahoma basins are the best-documented validation set for WetSpa: the
 gives calibrated parameters and AM values for 5 parent basins and 16 interior gauges
 ([J2] Tables 2–8). NWS still lists the data (hourly NEXRAD multisensor precipitation
 4 km, DEMs, flow directions, soils, USGS hourly flows, NARR forcing) on its
-[DMIP2 data page](https://www.weather.gov/owp/oh_hrl_dmip_2_data_link). Whether the
-download links still work has not been checked.
+[DMIP2 data page](https://www.weather.gov/owp/oh_hrl_dmip_2_data_link), but the precipitation
+and terrain files are gone. The testbed uses public replacements; see
+[dmip2-testbed.md](dmip2-testbed.md) for the set-up and the first results.
 
 * **rffm-data-pipeline:** download and convert to WetSpa grids and station or grid forcing.
   This uses gridded forcing (issue #7, implemented), since the thesis forced the model with the
