@@ -202,8 +202,10 @@ contains
     integer, intent(in) :: nsubs, nstations
     logical, intent(in) :: legacy
     real(dp), intent(out) :: w(nsubs, nstations)
-    integer :: cnt(nsubs, nstations), ncell(nsubs), i, j, s, k
-    cnt = 0; ncell = 0
+    integer, allocatable :: cnt(:, :)      ! large with a forcing grid: kept off the stack
+    integer :: ncell(nsubs), i, j, s, k
+    allocate (cnt(nsubs, nstations), source=0)
+    ncell = 0
     do i = 1, size(ws, 1)
       do j = 1, size(ws, 2)
         if (.not. valid(i, j)) cycle

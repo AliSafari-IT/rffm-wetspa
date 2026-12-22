@@ -180,7 +180,7 @@ gives calibrated parameters and AM values for 5 parent basins and 16 interior ga
 download links still work has not been checked.
 
 * **rffm-data-pipeline:** download and convert to WetSpa grids and station or grid forcing.
-  This depends on gridded forcing (issue #7), since the thesis forced the model with the
+  This uses gridded forcing (issue #7, implemented), since the thesis forced the model with the
   4 km radar grid.
 * **Periods:** warm-up 1995-10-01 to 1996-09-30; calibration 1996-10-01 to 2002-09-30;
   validation 2002-10-01 to 2006-09-30. Hourly steps.

@@ -28,7 +28,8 @@ from pathlib import Path
 from typing import Any
 
 from rffm_wetspa import __version__, metrics
-from rffm_wetspa.config import WetSpaConfig
+from rffm_wetspa.config import GRID_KEYS, WetSpaConfig
+from rffm_wetspa.gridded import header_path
 from rffm_wetspa.results import TimeSeries
 from rffm_wetspa.runner import RunResult, find_executable, run
 
@@ -247,6 +248,9 @@ def _inputs(cfg: WetSpaConfig, root: Path) -> list[dict[str, Any]]:
     for p in (cfg.precip_file, cfg.pet_file, cfg.temp_file, cfg.obs_discharge_file):
         if p is not None:
             files.append(Path(p))
+    for key in GRID_KEYS:
+        if (p := getattr(cfg, key)) is not None:
+            files += [Path(p), header_path(p)]
     files += [Path(g.obs_file) for g in cfg.gauges if g.obs_file is not None]
     seen, out = set(), []
     for f in files:

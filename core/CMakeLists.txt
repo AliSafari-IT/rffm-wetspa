@@ -14,6 +14,7 @@ endif()
 add_library(wetspa_core
   src/wetspa_kinds.f90
   src/wetspa_io.f90
+  src/wetspa_gridded.f90
   src/wetspa_processes.f90
   src/wetspa_calendar.f90
   src/wetspa_iuh.f90

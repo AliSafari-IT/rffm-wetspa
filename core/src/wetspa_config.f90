@@ -50,6 +50,11 @@ module wetspa_config
     character(len=MAX_PATH) :: precip_file = ''
     character(len=MAX_PATH) :: pet_file = ''
     character(len=MAX_PATH) :: temp_file = ''
+    !> Gridded forcing (wetspa_gridded), each instead of the values of the station table and
+    !> its Thiessen grid. precip_file still gives the time steps.
+    character(len=MAX_PATH) :: precip_grid_file = ''
+    character(len=MAX_PATH) :: pet_grid_file = ''
+    character(len=MAX_PATH) :: temp_grid_file = ''
     character(len=MAX_PATH) :: obs_discharge_file = ''
     character(len=MAX_PATH) :: output_dir = 'output'
     character(len=128) :: title = 'wetspa'
@@ -82,6 +87,7 @@ contains
     type(config_t), intent(out) :: cfg
 
     character(len=MAX_PATH) :: grid_dir, precip_file, pet_file, temp_file, obs_discharge_file, output_dir
+    character(len=MAX_PATH) :: precip_grid_file, pet_grid_file, temp_grid_file
     character(len=128) :: title
     character(len=16) :: routing, runoff_scheme, model
     real(dp) :: dt_hours
@@ -97,7 +103,8 @@ contains
     character(len=256) :: msg
 
     namelist /run/ title, grid_dir, precip_file, pet_file, temp_file, obs_discharge_file, &
-      output_dir, dt_hours, routing, runoff_scheme, model, legacy_compat, quiet, write_uh
+      output_dir, dt_hours, routing, runoff_scheme, model, legacy_compat, quiet, write_uh, &
+      precip_grid_file, pet_grid_file, temp_grid_file
     namelist /parameters/ ki, kg, k_ss, k_ep, g0, g_max, t0, k_snow, k_rain, k_run, p_max, gws_exp, &
       m7, m8, cpe_reset_hours
     namelist /maps/ map_var, map_start, map_end
@@ -107,6 +114,7 @@ contains
     open (newunit=unit, file=trim(path), status='old', action='read')
 
     title = cfg%title; grid_dir = cfg%grid_dir; precip_file = ''; pet_file = ''; temp_file = ''
+    precip_grid_file = ''; pet_grid_file = ''; temp_grid_file = ''
     obs_discharge_file = ''; output_dir = cfg%output_dir; dt_hours = cfg%dt_hours
     routing = cfg%routing; runoff_scheme = cfg%runoff_scheme; model = cfg%model
     legacy_compat = .false.; quiet = .false.; write_uh = .false.
@@ -138,6 +146,8 @@ contains
     cfg%pet_file = pet_file; cfg%temp_file = temp_file; cfg%obs_discharge_file = obs_discharge_file
     cfg%output_dir = output_dir; cfg%dt_hours = dt_hours; cfg%routing = routing
     cfg%legacy_compat = legacy_compat; cfg%quiet = quiet; cfg%write_uh = write_uh
+    cfg%precip_grid_file = precip_grid_file; cfg%pet_grid_file = pet_grid_file
+    cfg%temp_grid_file = temp_grid_file
     cfg%runoff_scheme = runoff_scheme
     cfg%model = model
     cfg%params = global_params_t(ki, kg, k_ss, k_ep, g0, g_max, t0, k_snow, k_rain, k_run, p_max, gws_exp, &
@@ -145,14 +155,17 @@ contains
 
     ! ---- validation -------------------------------------------------------------
     if (len_trim(precip_file) == 0) call fail('&run: precip_file is required')
-    if (len_trim(pet_file) == 0) call fail('&run: pet_file is required')
+    if (len_trim(pet_file) == 0 .and. len_trim(pet_grid_file) == 0) &
+      call fail('&run: pet_file or pet_grid_file is required')
+    if (legacy_compat .and. len_trim(precip_grid_file)+len_trim(pet_grid_file)+len_trim(temp_grid_file) > 0) &
+      call fail('&run: gridded forcing cannot be used with legacy_compat')
     if (dt_hours < 1.0_dp .or. abs(dt_hours - nint(dt_hours)) > 1.0e-9_dp) &
       call fail('&run: dt_hours must be a whole number of hours >= 1')
     cfg%dt = nint(dt_hours)
     if (routing /= 'outlet' .and. routing /= 'river') call fail("&run: routing must be 'outlet' or 'river'")
     if (model /= 'distributed' .and. model /= 'semi') call fail("&run: model must be 'distributed' or 'semi'")
-    if (k_snow >= 0.0_dp .and. len_trim(temp_file) == 0) &
-      call fail('&run: temp_file is required when k_snow >= 0 (snow enabled)')
+    if (k_snow >= 0.0_dp .and. len_trim(temp_file) == 0 .and. len_trim(temp_grid_file) == 0) &
+      call fail('&run: temp_file or temp_grid_file is required when k_snow >= 0 (snow enabled)')
     if (p_max <= 0.0_dp) call fail('&parameters: p_max must be > 0')
     if (g_max <= 0.0_dp) call fail('&parameters: g_max must be > 0')
     if (runoff_scheme /= 'original' .and. runoff_scheme /= 'antecedent') &

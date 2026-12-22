@@ -32,6 +32,7 @@ hydrographs are the upstream boundary conditions of the hydraulic models
 | `core/src/wetspa_network.f90` | River network topology from `link` and `t0_h` (for gauges) |
 | `core/src/wetspa_calendar.f90` | Day of year (Gregorian, or legacy rule) |
 | `core/src/wetspa_io.f90` | ESRI ASCII grids, station tables, file helpers |
+| `core/src/wetspa_gridded.f90` | Gridded forcing: the file format, and which forcing cell lies under each model cell |
 | `core/src/wetspa_config.f90` | Namelist configuration and validation |
 | `core/src/wetspa_model.f90` | Driver: load, cell loop, groundwater and routing, outputs |
 | `core/app/main.f90` | `wetspa <config.nml>` (non-interactive, exit code 0/1/2) |
@@ -48,7 +49,9 @@ hydrographs are the upstream boundary conditions of the hydraulic models
 2. **Unit hydrographs**: one cell IUH per active cell (from `t0_h/delta_h` for routing
    `outlet`, `t0_s/delta_s` for `river`) and one river IUH per stream link.
 3. **Forcing** (`load_forcing`): station tables; each cell reads its station through the
-   Thiessen codes. Step 0 is a warm-up step without forcing (legacy convention).
+   Thiessen codes, or forcing grids. The forcing cells over the catchment then take the
+   place of the stations, and the rest of the model does not change (see io-spec.md,
+   [Gridded forcing](io-spec.md#gridded-forcing)). Step 0 is a warm-up step without forcing (legacy convention).
 4. **Cell loop**: for each cell, for each step: `cell_step` → route surface runoff and
    interflow with the cell IUH → accumulate catchment and subbasin series and maps.
 5. **Groundwater and river routing**: per step and subbasin, reservoir outflow and
@@ -136,8 +139,9 @@ These options are offered when WetSpa is picked in the platform's model selector
   procedure called from `cell_step`, with a parameter in `global_params_t` or
   `cell_params_t`, a switch in the namelist, and a unit test. Keep the legacy path as
   the default until the change is reviewed.
-* **New inputs** (e.g. gridded rainfall instead of Thiessen stations): add a reader in
-  `wetspa_io.f90` and a forcing source in `load_forcing`; the cell loop only sees
-  `rain`, `pet` and `temp` per cell and step.
+* **New inputs**: add a reader in `wetspa_io.f90` and a source in `load_forcing`; the cell
+  loop only sees `rain`, `pet` and `temp` per cell and step. Another format for gridded
+  forcing (e.g. NetCDF) only touches `open_gridded` and `read_gridded` in
+  `wetspa_gridded.f90`.
 * **New outputs**: accumulate in the cell or groundwater loop and write in
   `write_outputs`; add the column to [io-spec.md](io-spec.md) and the Python readers.
