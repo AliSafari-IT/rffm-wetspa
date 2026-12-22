@@ -3,7 +3,8 @@
 !>
 !> Data flow
 !>   grids (soil, land use, topography, Thiessen polygons)  ->  per-cell parameters
-!>   station series (P, PET, T) via Thiessen codes           ->  per-cell forcing
+!>   station series (P, PET, T) via Thiessen codes,
+!>     or forcing grids (wetspa_gridded)                     ->  per-cell forcing
 !>   cell processes (wetspa_processes)                       ->  surface runoff, interflow, recharge
 !>   cell IUH (wetspa_iuh)                                   ->  QS, QI at outlet / subbasin river
 !>   subbasin groundwater reservoirs                         ->  QG
@@ -19,6 +20,7 @@ module wetspa_model
     legacy_semi_setup, station_weights, subbasin_series, semi_legacy_step, MSP_N
   use wetspa_network, only: river_network_t, build_network
   use wetspa_io
+  use wetspa_gridded, only: gridded_t, open_gridded, locate_cells, number_used_cells, read_gridded
   use wetspa_calendar, only: day_of_year, legacy_calendar_t
   implicit none
   private
@@ -43,6 +45,11 @@ module wetspa_model
     real(dp), allocatable :: wp(:, :), we(:, :), wt(:, :)   !< station weights per subbasin
     type(semi_legacy_t) :: legacy                           !< legacy-compatible mode only
   end type semi_inputs_t
+
+  !> Gridded forcing in use; variables that are not `on` come from station tables.
+  type :: forcing_grids_t
+    type(gridded_t) :: p, e, t
+  end type forcing_grids_t
 
   type :: forcing_t
     integer :: nsteps = 0                            !< Nr; step 0 is a warm-up step without forcing
@@ -73,6 +80,7 @@ contains
     type(uh_set_t) :: cell_uh, river_uh
     type(gauges_t) :: gauges
     type(semi_inputs_t) :: semi
+    type(forcing_grids_t) :: grids
     logical, allocatable :: mask(:, :)
     integer :: nsubs, n_iuh_cells, nr, unit
     integer :: count0, count1, rate
@@ -95,7 +103,8 @@ contains
     call execute_command_line('mkdir -p "'//trim(cfg%output_dir)//'"')
     call say('WetSpa '//model_version//' - '//trim(cfg%title))
 
-    call load_cells(cfg, hdr, cells, mask, nsubs, cell_sub, kg_sub, n_iuh_cells, cell_uh, river_uh, gauges, semi)
+    call load_cells(cfg, hdr, cells, mask, nsubs, cell_sub, kg_sub, n_iuh_cells, cell_uh, river_uh, gauges, semi, &
+      grids)
     area = hdr%cellsize*hdr%cellsize
     if (cfg%legacy_compat) then
       area = real(int(hdr%cellsize)*int(hdr%cellsize), dp)   ! legacy read the cell size as an integer
@@ -111,8 +120,11 @@ contains
       call write_uh_file(join_path(cfg%output_dir, 'uh_cell.txt'), cell_uh)
       call write_uh_file(join_path(cfg%output_dir, 'uh_river.txt'), river_uh)
     end if
-    call load_forcing(cfg, cells, semi, f)
+    call load_forcing(cfg, cells, semi, grids, f)
     nr = f%nsteps
+    call say_grid('precipitation', grids%p)
+    call say_grid('PET', grids%e)
+    call say_grid('temperature', grids%t)
     if (semi%on) then
       write (msg, '(a,i0,a,i0,a)') 'semi-distributed: ', nsubs, ' subbasins, time steps: ', nr, ' '
     else
@@ -161,6 +173,15 @@ contains
       character(*), intent(in) :: text
       if (.not. cfg%quiet) write (*, '(a)') 'wetspa: '//trim(text)
     end subroutine say
+
+    subroutine say_grid(name, g)
+      character(*), intent(in) :: name
+      type(gridded_t), intent(in) :: g
+      if (.not. g%on) return
+      write (msg, '(2a,i0,a,i0,a,i0,a)') name, ' from a grid of ', g%nrows, ' x ', g%ncols, ' cells, ', &
+        size(g%cell), ' of them over the catchment'
+      call say(msg)
+    end subroutine say_grid
 
     !> Time loop for every cell; fills the catchment and subbasin series.
     subroutine simulate_cells()
@@ -566,7 +587,8 @@ contains
   !-----------------------------------------------------------------------------------
   !> Read the grids, convert parameters to model units, select the active cells and
   !> build the unit hydrographs.
-  subroutine load_cells(cfg, hdr, cells, mask, nsubs, cell_sub, kg_sub, n_iuh_cells, cell_uh, river_uh, gauges, semi)
+  subroutine load_cells(cfg, hdr, cells, mask, nsubs, cell_sub, kg_sub, n_iuh_cells, cell_uh, river_uh, gauges, semi, &
+                        grids)
     type(config_t), intent(in) :: cfg
     type(grid_header_t), intent(out) :: hdr
     type(cells_t), intent(out) :: cells
@@ -577,6 +599,7 @@ contains
     type(uh_set_t), intent(out) :: cell_uh, river_uh
     type(gauges_t), intent(out) :: gauges
     type(semi_inputs_t), intent(out) :: semi
+    type(forcing_grids_t), intent(out) :: grids
 
     real(dp), allocatable :: ws(:, :), runoff(:, :), fc(:, :), por(:, :), cond(:, :), pidx(:, :), dep(:, :), &
       imax(:, :), imin(:, :), res(:, :), root(:, :), slope(:, :), wilt(:, :), tp(:, :), te(:, :), tt(:, :), &
@@ -609,9 +632,9 @@ contains
     call read_grid(find_grid(d, [character(16) :: 'slope', 'Slope'], .true.), h, slope, hdr)
     call read_grid(find_grid(d, [character(16) :: 'wiltingpoint', 'WiltingPoint', 'Wiltingpoint'], .true.), &
       h, wilt, hdr)
-    call read_grid(find_grid(d, [character(16) :: 'thiessen_p', 'Thiessen_P'], .true.), h, tp, hdr)
-    call read_grid(find_grid(d, [character(16) :: 'thiessen_e', 'Thiessen_E'], .true.), h, te, hdr)
-    if (snow) call read_grid(find_grid(d, [character(16) :: 'thiessen_t', 'Thiessen_T'], .true.), h, tt, hdr)
+    call source_codes(cfg%precip_grid_file, [character(16) :: 'thiessen_p', 'Thiessen_P'], grids%p, tp)
+    call source_codes(cfg%pet_grid_file, [character(16) :: 'thiessen_e', 'Thiessen_E'], grids%e, te)
+    if (snow) call source_codes(cfg%temp_grid_file, [character(16) :: 'thiessen_t', 'Thiessen_T'], grids%t, tt)
     call read_grid(find_grid(d, [character(16) :: 'link', 'Link'], .true.), h, link, hdr)
     call read_grid(find_grid(d, [character(16) :: 't0_h', 'T0_h', 'T0_H'], .true.), h, t0h, hdr)
     call read_grid(find_grid(d, [character(16) :: 'delta_h', 'Delta_h', 'Delta_H'], .true.), h, dlh, hdr)
@@ -705,6 +728,9 @@ contains
       por >= 0.0_dp .and. root >= 0.0_dp .and. cond >= 0.0_dp .and. res >= 0.0_dp .and. pidx >= 0.0_dp
     cells%n = count(mask)
     if (cells%n == 0) call fail('no active cells: check watershed.asc and the parameter grids')
+    if (grids%p%on) call number_used_cells(grids%p, mask, tp)
+    if (grids%e%on) call number_used_cells(grids%e, mask, te)
+    if (grids%t%on) call number_used_cells(grids%t, mask, tt)
     allocate (cells%w(cells%n), source=1.0_dp)
     allocate (cells%row(cells%n), cells%col(cells%n), cells%sub(cells%n), cells%ip(cells%n), &
       cells%ie(cells%n), cells%it(cells%n), cells%uh(cells%n), cells%par(cells%n), cells%converted(cells%n))
@@ -741,10 +767,9 @@ contains
             cells%init_sm(c) = merge(-999.0_dp, 0.0_dp, cfg%legacy_compat)
           end if
         end if
-        if (cells%ip(c) < 1 .or. cells%ie(c) < 1 .or. cells%it(c) < 1) then
-          write (msg, '(a,i0,a,i0,a)') 'cell (row ', i, ', col ', j, ') has no Thiessen station code'
-          call fail(msg)
-        end if
+        call check_code(cells%ip(c), grids%p)
+        call check_code(cells%ie(c), grids%e)
+        call check_code(cells%it(c), grids%t)
       end do
     end do
 
@@ -764,6 +789,32 @@ contains
     if (cfg%ngauges > 0) call build_gauges()
 
   contains
+
+    !> Where each cell takes a forcing variable from: its Thiessen station or, with a
+    !> forcing grid, its cell of that grid.
+    subroutine source_codes(grid_file, thiessen, g, code)
+      character(*), intent(in) :: grid_file, thiessen(:)
+      type(gridded_t), intent(inout) :: g
+      real(dp), allocatable, intent(out) :: code(:, :)
+      if (len_trim(grid_file) > 0) then
+        call open_gridded(trim(grid_file), g)
+        call locate_cells(g, hdr, code)
+      else
+        call read_grid(find_grid(d, thiessen, .true.), h, code, hdr)
+      end if
+    end subroutine source_codes
+
+    subroutine check_code(code, g)
+      integer, intent(in) :: code
+      type(gridded_t), intent(in) :: g
+      if (code >= 1) return
+      if (g%on) then
+        write (msg, '(a,i0,a,i0,a)') 'cell (row ', i, ', col ', j, ') lies outside the forcing grid '
+        call fail(trim(msg)//' '//trim(g%path)//' (are both in the same coordinates?)')
+      end if
+      write (msg, '(a,i0,a,i0,a)') 'cell (row ', i, ', col ', j, ') has no Thiessen station code'
+      call fail(msg)
+    end subroutine check_code
 
     !> Semi-distributed model: one cell per subbasin, with the subbasin IUH and
     !> station weights for subbasin forcing.
@@ -872,14 +923,14 @@ contains
   end subroutine load_cells
 
   !> Read precipitation, PET, temperature and observed discharge.
-  subroutine load_forcing(cfg, cells, semi, f)
+  subroutine load_forcing(cfg, cells, semi, grids, f)
     type(config_t), intent(in) :: cfg
     type(cells_t), intent(in) :: cells
     type(semi_inputs_t), intent(in) :: semi
+    type(forcing_grids_t), intent(in) :: grids
     type(forcing_t), intent(out) :: f
     type(station_series_t) :: s
     type(legacy_calendar_t) :: cal
-    real(dp), allocatable :: sub_series(:, :)
     integer :: nr, i, np, ne, nt
 
     if (semi%on) then
@@ -887,39 +938,27 @@ contains
     else
       np = maxval(cells%ip); ne = maxval(cells%ie); nt = maxval(cells%it)
     end if
+    ! With gridded precipitation the table only gives the time steps.
+    if (grids%p%on) np = 0
     call read_station_series(cfg%precip_file, np, s)
     nr = s%nsteps
     f%nsteps = nr
     allocate (f%year(0:nr), f%month(0:nr), f%day(0:nr), f%doy(0:nr), f%hour(0:nr), f%stamp(0:nr))
-    allocate (f%p(np, 0:nr), f%e(ne, 0:nr), f%t(nt, 0:nr), source=0.0_dp)
     allocate (f%qobs(0:nr), source=0.0_dp)
     ! step 0 is a warm-up step without forcing, dated 1900-01-01 as in the legacy model
     f%year(0) = 1900; f%month(0) = 1; f%day(0) = 1; f%hour(0) = 0.0_dp; f%doy(0) = 0
     f%year(1:) = s%year; f%month(1:) = s%month; f%day(1:) = s%day; f%hour(1:) = s%hour
-    f%p(:, 1:) = s%values
-    call read_station_series(cfg%pet_file, ne, s, nr)
-    f%e(:, 1:) = s%values
+    ! The legacy rounding of the subbasin series is that of Subbasin_P.txt (F9.3),
+    ! Subbasin_pET.txt (F9.4) and Subbasin_T.txt (F9.2).
+    call cell_series(grids%p, semi%wp, .true., '(f9.3)', f%p)
+    if (.not. grids%e%on) call read_station_series(cfg%pet_file, ne, s, nr)
+    call cell_series(grids%e, semi%we, .true., '(f9.4)', f%e)
     if (cfg%params%k_snow >= 0.0_dp) then
-      call read_station_series(cfg%temp_file, nt, s, nr)
-      f%t(:, 1:) = s%values
+      if (.not. grids%t%on) call read_station_series(cfg%temp_file, nt, s, nr)
+      call cell_series(grids%t, semi%wt, .false., '(f9.2)', f%t)
       f%has_temp = .true.
-    end if
-    if (semi%on) then
-      ! Subbasin series, weighted by Thiessen polygons; the legacy rounding is that of
-      ! Subbasin_P.txt (F9.3), Subbasin_pET.txt (F9.4) and Subbasin_T.txt (F9.2).
-      allocate (sub_series(cells%n, 0:nr))
-      call subbasin_series(f%p, semi%wp, cfg%legacy_compat, .true., '(f9.3)', sub_series)
-      call move_alloc(sub_series, f%p)
-      allocate (sub_series(cells%n, 0:nr))
-      call subbasin_series(f%e, semi%we, cfg%legacy_compat, .true., '(f9.4)', sub_series)
-      call move_alloc(sub_series, f%e)
-      allocate (sub_series(cells%n, 0:nr))
-      if (f%has_temp) then
-        call subbasin_series(f%t, semi%wt, cfg%legacy_compat, .false., '(f9.2)', sub_series)
-      else
-        sub_series = 0.0_dp
-      end if
-      call move_alloc(sub_series, f%t)
+    else
+      allocate (f%t(maxval(cells%it), 0:nr), source=0.0_dp)
     end if
     if (len_trim(cfg%obs_discharge_file) > 0) then
       call read_station_series(cfg%obs_discharge_file, 1, s, nr)
@@ -943,6 +982,40 @@ contains
         f%doy(i) = day_of_year(f%year(i), f%month(i), f%day(i))
       end if
     end do
+
+  contains
+
+    !> The series the cells point to, from the forcing grid `g` or the station table `s`:
+    !> one per grid cell or station, and for the semi-distributed model one per subbasin,
+    !> weighted with `w`. Step 0 is zero. `clamp`: no negative subbasin values.
+    subroutine cell_series(g, w, clamp, fmt, out)
+      type(gridded_t), intent(in) :: g
+      real(dp), allocatable, intent(in) :: w(:, :)
+      logical, intent(in) :: clamp
+      character(*), intent(in) :: fmt
+      real(dp), allocatable, intent(out) :: out(:, :)
+      real(dp), allocatable :: station(:, :)
+      integer :: stat
+      if (g%on) then
+        allocate (out(merge(cells%n, size(g%cell), semi%on), 0:nr), source=0.0_dp, stat=stat)
+        if (stat /= 0) call fail('not enough memory for the values of '//trim(g%path))
+        if (semi%on) then
+          call read_gridded(g, nr, out, clamp, w)
+        else
+          call read_gridded(g, nr, out, clamp)
+        end if
+        return
+      end if
+      allocate (station(s%nstations, 0:nr), source=0.0_dp)
+      station(:, 1:) = s%values
+      if (semi%on) then
+        allocate (out(cells%n, 0:nr))
+        call subbasin_series(station, w, cfg%legacy_compat, clamp, fmt, out)
+      else
+        call move_alloc(station, out)
+      end if
+    end subroutine cell_series
+
   end subroutine load_forcing
 
 end module wetspa_model

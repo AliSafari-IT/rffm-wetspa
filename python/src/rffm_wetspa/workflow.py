@@ -38,7 +38,8 @@ from rffm_wetspa import calibration as cal
 from rffm_wetspa import metrics
 from rffm_wetspa.calibration.calibrate import Period, _window
 from rffm_wetspa.calibration.sensitivity import MEASURE_LABELS, morris
-from rffm_wetspa.config import WetSpaConfig
+from rffm_wetspa.config import GRID_KEYS, WetSpaConfig
+from rffm_wetspa.gridded import join_gridded
 from rffm_wetspa.progress import Progress
 from rffm_wetspa.runner import find_executable, run
 
@@ -118,7 +119,7 @@ def prepare_inputs(
     if not validation_suffix:
         return cfg, calibration, None
     update = {}
-    for key in TABLE_KEYS:
+    for key in (*TABLE_KEYS, *GRID_KEYS):
         path = getattr(cfg, key)
         if path is None:
             continue
@@ -128,7 +129,11 @@ def prepare_inputs(
                 f"no validation table for {path} (looked for {path.stem}{validation_suffix}"
                 f"{path.suffix})"
             )
-        update[key] = join_tables(Path(path), second, folder / Path(path).name, steps, cfg.dt_hours)
+        out = folder / Path(path).name
+        if key in GRID_KEYS:
+            update[key] = join_gridded(Path(path), second, out, steps)
+        else:
+            update[key] = join_tables(Path(path), second, out, steps, cfg.dt_hours)
     joined_by_source = {Path(getattr(cfg, k)): v for k, v in update.items()}
     gauges = []
     for g in cfg.gauges:  # observed discharge at inner gauges: joined too, or left out

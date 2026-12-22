@@ -85,7 +85,16 @@ class Gauge(BaseModel):
     obs_file: Path | None = Field(None, description="Observed discharge (m3/s), station table")
 
 
-PATH_KEYS = ("grid_dir", "precip_file", "pet_file", "temp_file", "obs_discharge_file", "output_dir")
+GRID_KEYS = ("precip_grid_file", "pet_grid_file", "temp_grid_file")
+PATH_KEYS = (
+    "grid_dir",
+    "precip_file",
+    "pet_file",
+    "temp_file",
+    *GRID_KEYS,
+    "obs_discharge_file",
+    "output_dir",
+)
 
 
 def _absolute(raw: dict, base: Path) -> dict:
@@ -150,8 +159,17 @@ class WetSpaConfig(BaseModel):
     title: str = "wetspa"
     grid_dir: Path
     precip_file: Path
-    pet_file: Path
+    pet_file: Path | None = None
     temp_file: Path | None = None
+    precip_grid_file: Path | None = Field(
+        None,
+        description="Gridded precipitation (.bsq with .hdr), one band per row of precip_file, "
+        "used instead of its values and thiessen_p",
+    )
+    pet_grid_file: Path | None = Field(None, description="Gridded PET, instead of pet_file")
+    temp_grid_file: Path | None = Field(
+        None, description="Gridded temperature, instead of temp_file"
+    )
     obs_discharge_file: Path | None = None
     output_dir: Path = Path("output")
     dt_hours: int = Field(24, ge=1)
@@ -177,8 +195,18 @@ class WetSpaConfig(BaseModel):
 
     @model_validator(mode="after")
     def _temperature(self) -> WetSpaConfig:
-        if self.parameters.snow and self.temp_file is None:
-            raise ValueError("temp_file is required when parameters.k_snow >= 0 (snow enabled)")
+        if self.parameters.snow and self.temp_file is None and self.temp_grid_file is None:
+            raise ValueError(
+                "temp_file or temp_grid_file is required when parameters.k_snow >= 0 (snow enabled)"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _gridded(self) -> WetSpaConfig:
+        if self.pet_file is None and self.pet_grid_file is None:
+            raise ValueError("pet_file or pet_grid_file is required")
+        if self.legacy_compat and any(getattr(self, k) is not None for k in GRID_KEYS):
+            raise ValueError("gridded forcing cannot be used with legacy_compat")
         return self
 
     @model_validator(mode="after")
@@ -222,6 +250,7 @@ class WetSpaConfig(BaseModel):
                 "precip_file": fix(self.precip_file),
                 "pet_file": fix(self.pet_file),
                 "temp_file": fix(self.temp_file),
+                **{k: fix(getattr(self, k)) for k in GRID_KEYS},
                 "obs_discharge_file": fix(self.obs_discharge_file),
                 "output_dir": fix(self.output_dir),
                 "gauges": [g.model_copy(update={"obs_file": fix(g.obs_file)}) for g in self.gauges],
@@ -242,8 +271,9 @@ class WetSpaConfig(BaseModel):
             f"  title = {s(self.title)}",
             f"  grid_dir = {s(self.grid_dir)}",
             f"  precip_file = {s(self.precip_file)}",
-            f"  pet_file = {s(self.pet_file)}",
+            f"  pet_file = {s(self.pet_file or '')}",
             f"  temp_file = {s(self.temp_file or '')}",
+            *(f"  {k} = {s(getattr(self, k))}" for k in GRID_KEYS if getattr(self, k)),
             f"  obs_discharge_file = {s(self.obs_discharge_file or '')}",
             f"  output_dir = {s(self.output_dir)}",
             f"  dt_hours = {f(self.dt_hours)}",

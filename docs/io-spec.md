@@ -38,6 +38,7 @@ executable. Relative paths in a JSON file are relative to that file.
 | `routing` | `river` (default): cell IUH to the subbasin river, then river IUH; needed for gauges. `outlet`: cell IUH straight to the outlet (the original default; legacy projects keep their own choice when imported) |
 | `runoff_scheme` | `original` (default): C·(θ/θs)^α. `antecedent`: once the antecedent effective rainfall CPe exceeds `m7`, pervious cells use 1 − exp(−PI/`m8`), PI in mm/h (science-roadmap.md, package 6). Not allowed with `legacy_compat` |
 | `legacy_compat` | Reproduce the legacy model exactly (see legacy-review.md) |
+| `precip_grid_file`, `pet_grid_file`, `temp_grid_file` | Optional forcing grids, each instead of the station values and the Thiessen grid of that variable. See [Gridded forcing](#gridded-forcing). Not allowed with `legacy_compat` |
 | `write_uh` | Also write `uh_cell.txt` and `uh_river.txt` |
 | `quiet` | No progress messages on stdout |
 | `gauges[]` | Discharge gauges, each at the outlet of a subbasin: `name` (letters, digits, `_`), `subbasin` (link id) and an optional `obs_file` (observed m³/s, station-table format, one column). Needs `routing: river`. See [Gauges](#gauges) |
@@ -84,7 +85,7 @@ the catchment carry `NODATA_value` (or any negative value). Row 1 is the norther
 | `interc_min.asc`, `interc_max.asc` | mm | Interception capacity range (0 max: urban/bare) | Land use (LAI) |
 | `depression.asc` | mm | Depression storage capacity | Land use, slope |
 | `slope.asc` | % | Terrain slope | DEM |
-| `thiessen_p.asc`, `thiessen_e.asc`, `thiessen_t.asc` | id | Station column for P, PET, T (T only with snow) | Station locations |
+| `thiessen_p.asc`, `thiessen_e.asc`, `thiessen_t.asc` | id | Station column for P, PET, T (T only with snow); not needed for a variable with [gridded forcing](#gridded-forcing) | Station locations |
 | `t0_h.asc`, `delta_h.asc` | h | Mean and std. dev. of travel time to the outlet | DEM, flow velocity |
 | `t0_s.asc`, `delta_s.asc` | h | Same, to the subbasin river (routing `river`) | DEM, flow velocity |
 | `moisture.asc` | - | Initial relative saturation (only when `k_ss < 0`) | Previous run / estimate |
@@ -116,6 +117,41 @@ Whitespace- or tab-separated text, one header line, then one row per time step:
 grid. P and PET in mm per time step, T in °C, observed discharge (one column) in m³/s;
 negative observed values mean missing. The precipitation table defines the number of
 steps; the other tables must have at least as many rows.
+
+## Gridded forcing
+
+Radar, reanalysis, NWP or interpolated fields can replace the stations, per variable
+(#7): `precip_grid_file` and `pet_grid_file` in mm per time step, `temp_grid_file` in °C
+(read only with snow). Variables without a grid file keep their station table.
+
+```json
+{"precip_file": "tables/P.txt", "precip_grid_file": "tables/P_idw.bsq", "pet_file": "tables/PET.txt"}
+```
+
+* **Time steps** always come from `precip_file`, because the grid files hold no dates.
+  With `precip_grid_file` only its `year month day hour` columns are read. Each grid file
+  must have exactly one band per row of that table, in the same order.
+* **`pet_file`** and **`temp_file`** may be left out when their grid file is given. When
+  both are given, the grid is used.
+* **Format**: the ESRI band-sequential files `rffm-maps forcing` writes for `idw`:
+  `<name>.bsq`, 32-bit little-endian floats, north row first, with `<name>.hdr` next to
+  it (`NROWS`, `NCOLS`, `NBANDS`, `NBITS 32`, `PIXELTYPE FLOAT`, `BYTEORDER I`,
+  `LAYOUT BSQ`, `ULXMAP`/`ULYMAP` = centre of the upper left cell, `XDIM`, `YDIM`,
+  `NODATA`, optionally `SKIPBYTES`). GDAL and QGIS open them. NetCDF is not read.
+* **Grid**: any cell size and extent that covers the catchment, in the coordinates of the
+  model grids. Each model cell takes the value of the forcing cell its centre lies in,
+  without interpolation. The header holds no coordinate system, so the model can only
+  detect a mismatch when cells fall outside the forcing grid.
+* **Checks**: the run stops when an active cell has no value (nodata, NaN) in any step,
+  when precipitation or PET is negative, and when the file size does not match the header.
+* **Semi-distributed model**: each subbasin gets the mean over its cells.
+* **Size**: the distributed model keeps steps × forcing cells over the catchment × 8 bytes
+  in memory per gridded variable, the file has steps × rows × columns × 4 bytes. Ten
+  hourly years take 0.7 MB in memory per forcing cell: 70 MB for 100 radar cells, but
+  35 GB for 50 000 model cells. Keep coarse products on their own grid.
+
+`calibrate-basin --validation-suffix _2` also joins the grid files of the two periods
+(`P.bsq` and `P_2.bsq`), and `reference` records their checksums.
 
 ## Outputs (in `output_dir`)
 
