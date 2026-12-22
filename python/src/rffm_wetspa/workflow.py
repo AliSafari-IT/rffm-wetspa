@@ -56,6 +56,17 @@ class Table:
     times: list[datetime]
 
 
+def number(text: str) -> float:
+    """A value of a station table; the model also reads Fortran exponents (``1.0D+00``)."""
+    return float(text.upper().replace("D", "E"))
+
+
+def row_time(fields: Sequence[str]) -> datetime:
+    """Year, month, day and hour of a row. The hour may have a fraction, to the minute."""
+    y, m, d = (int(number(v)) for v in fields[:3])
+    return datetime(y, m, d) + timedelta(minutes=round(number(fields[3]) * 60))
+
+
 def read_table(path: Path) -> Table:
     """A station table: one header line, then ``year month day hour v1 ... vN`` rows."""
     lines = [ln for ln in Path(path).read_text().splitlines() if ln.strip()]
@@ -65,8 +76,7 @@ def read_table(path: Path) -> Table:
     for i, ln in enumerate(lines[1:], start=2):
         f = ln.split()
         try:
-            y, m, d, h = (int(float(v)) for v in f[:4])
-            times.append(datetime(y, m, d) + timedelta(hours=h))
+            times.append(row_time(f))
         except (ValueError, IndexError) as exc:
             raise ValueError(f"{path}, line {i}: expected year month day hour values") from exc
     return Table(lines[0], lines[1:], times)
@@ -164,7 +174,7 @@ def check_periods(
     # The model reads observed discharge row by row along the precipitation table.
     rows = read_table(cfg.obs_discharge_file).rows  # type: ignore[arg-type]
     try:
-        observed = [float(row.split()[4]) for row in rows]
+        observed = [number(row.split()[4]) for row in rows]
     except (ValueError, IndexError) as exc:
         raise ValueError(f"{cfg.obs_discharge_file}: every row needs an observed value") from exc
 

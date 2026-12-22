@@ -85,6 +85,20 @@ def test_join_tables(tmp_path):
         join_tables(a, b, tmp_path / "x.txt", 10, 24)
 
 
+def test_tables_are_read_as_the_model_reads_them(tmp_path):
+    root = make_basin_folder(tmp_path / "basin", nsteps=60, dt_hours=1)
+    cfg = WetSpaConfig.load(root / "run" / "wetspa.json")
+    for path in (cfg.precip_file, cfg.obs_discharge_file):
+        header, *rows = path.read_text().splitlines()
+        fields = [r.split() for r in rows]
+        rows = [" ".join([*f[:3], f"{f[3]}.5", "1.5D+00", *f[5:]]) for f in fields]
+        path.write_text("\n".join([header, *rows]) + "\n")
+    first = read_table(cfg.precip_file).times[0]
+    assert first == datetime(2001, 10, 1, 0, 30)
+    # exactly three steps
+    check_periods(cfg, 0, (first, first + timedelta(hours=2)), None)
+
+
 def test_progress_keeps_a_complete_file(tmp_path):
     path = tmp_path / "new" / "progress.json"
     progress = Progress(path)

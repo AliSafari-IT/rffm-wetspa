@@ -190,7 +190,7 @@ parameters and the scores. `--warmup-days N` leaves the first N days out of the 
 | `rain_mm` | Catchment rainfall per step |
 | `discharge` | Outlet discharge per step (m³/s): `q_m3s` and its parts `qs_m3s`, `qi_m3s`, `qg_m3s`; with `--include-observed` also `q_obs_m3s` (null where missing) |
 | `balance_mm` | Totals over the whole run: `rain_mm`, `et_mm`, `surface_runoff_mm`, `interflow_mm`, `groundwater_flow_mm` |
-| `metrics` | null without usable observations, else `start`, `end`, `warmup_days` and `scores` (the measures of `rffm-wetspa evaluate`, for the outlet; null where undefined) |
+| `metrics` | null without usable observations, else `start` and `end` (the first and last scored step), `warmup_days` and `scores` (the measures of `rffm-wetspa evaluate`, for the outlet; null where undefined) |
 
 Series have six significant digits. Gauges other than the outlet and maps are not included.
 
