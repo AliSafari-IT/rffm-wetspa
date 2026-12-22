@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from rffm_wetspa import cli
-from rffm_wetspa.calibration import ParameterSpec
+from rffm_wetspa.calibration import ParameterSpec, SearchRun, calibrate
 from rffm_wetspa.calibration.sensitivity import MEASURES, morris, trajectories
 from rffm_wetspa.config import WetSpaConfig
 from rffm_wetspa.progress import Progress
@@ -111,14 +111,16 @@ def test_progress_keeps_a_complete_file(tmp_path):
         "objective_value": None,
         "am": None,
     }
-    progress.best(0.4, math.nan)
+    progress.searched(SearchRun(0.4, math.nan, {"kg": 0.0123456}), best=True)
     for _ in range(3):
         progress.run_done()
     data = json.loads(path.read_text())
     assert (data["done"], data["total"]) == (3, 3)  # never more than 100 %
     assert (data["objective_value"], data["am"]) == (0.4, None)
     progress.start("validation", 1)
-    assert json.loads(path.read_text())["objective_value"] is None
+    data = json.loads(path.read_text())
+    assert data["objective_value"] is None
+    assert (data["scores"], data["best_parameters"]) == ([[0.4, None]], {"kg": 0.012346})
     assert [f.name for f in path.parent.iterdir()] == ["progress.json"]
 
 
@@ -295,8 +297,8 @@ def test_sensitivity_command(tmp_path, wetspa_bin, capsys):
 class _Recorder(Progress):
     """Keeps every state that a reader of the file could see."""
 
-    def __init__(self, path):
-        super().__init__(path)
+    def __init__(self, path, **options):
+        super().__init__(path, **options)
         self.seen = []
 
     def _write(self):
@@ -312,7 +314,7 @@ class _Recorder(Progress):
 )
 def test_progress_counts_every_model_run(tmp_path, wetspa_bin, method, objective):
     config = _split_basin(tmp_path / "basin", 500, 700)
-    progress = _Recorder(tmp_path / "progress.json")
+    progress = _Recorder(tmp_path / "progress.json", monthly=True)
     report = calibrate_basin(
         config,
         tmp_path / "out",
@@ -339,6 +341,52 @@ def test_progress_counts_every_model_run(tmp_path, wetspa_bin, method, objective
     assert state["objective_value"] == pytest.approx(stage["objective_value"])
     assert state["am"] == pytest.approx(report["runs"][-1]["calibration"]["am"])
 
+    # One score for each run of the search, and none for the runs around it.
+    scores = state["scores"]
+    if method == "dds":
+        assert len(scores) == 10
+    assert len(scores) < stage["runs"]
+    assert min(f for f, _ in scores[state.get("scores_from", 0) :]) == pytest.approx(
+        stage["objective_value"], rel=1e-4
+    )
+    assert ("scores_from" in state) == objective.startswith("boxcox")
+    assert state["best_parameters"] == pytest.approx(stage["parameters"], rel=1e-4)
+    mu = {p["name"]: p["mu_star"]["am"] for p in report["sensitivity"]["parameters"]}
+    assert {p["name"]: p["am"] for p in state["sensitivity"]} == pytest.approx(mu, rel=1e-4)
+
+    # The validation years start on 13 February 2003, and none of them is in the file.
+    monthly = progress.seen[-1]["monthly"]
+    assert (monthly["months"][0], monthly["months"][-1]) == ("2002-01", "2003-02")
+    assert len(monthly["observed_m3s"]) == len(monthly["simulated_m3s"]) == 14
+    assert progress.seen[-1]["scores"] == scores
+
+
+def test_a_failed_run_of_the_search_has_a_score_too():
+    seen = []
+
+    class Watcher:
+        def searched(self, run, best):
+            seen.append((run.objective_value, best))
+
+    def simulator(values):
+        if values["kg"] > 0.05:
+            raise ValueError("too high")
+        times = [datetime(2002, 1, 1) + timedelta(days=i) for i in range(5)]
+        return times, [values["kg"]] * 5, [0.01, 0.02, 0.03, 0.02, 0.01]
+
+    result = calibrate(
+        simulator,
+        [ParameterSpec("kg", 0.01, 0.1, 0.02)],
+        "lhs",
+        "sse",
+        12,
+        watcher=Watcher(),
+        analyse_result=False,
+    )
+    assert len(seen) == 12
+    assert any(math.isinf(f) and not best for f, best in seen)
+    assert [f for f, best in seen if best][-1] == result.objective_value
+
 
 def _bundle(folder, out, *options):
     assert cli.main(["bundle-calibration", str(folder), "-o", str(out), *options]) == 0
@@ -355,7 +403,9 @@ def test_calibration_bundle(tmp_path, wetspa_bin):
     args = ["calibrate-basin", str(config), "-o", str(out), "--validation-suffix", "_2"]
     args += ["--warmup-days", "100", "--budget", "8", "--trajectories", "2", "--semi-only"]
     assert cli.main([*args, "--progress", str(tmp_path / "progress.json")]) == 0
-    assert json.loads((tmp_path / "progress.json").read_text())["step"] == "validation"
+    progress = json.loads((tmp_path / "progress.json").read_text())
+    assert progress["step"] == "validation" and len(progress["scores"]) == 8
+    assert "monthly" not in progress  # only when asked
 
     file = tmp_path / "results.json"
     data = _bundle(out, file)

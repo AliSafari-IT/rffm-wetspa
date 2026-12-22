@@ -368,6 +368,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--progress", type=Path, metavar="FILE", help="JSON file, replaced after every model run"
     )
+    p.add_argument(
+        "--progress-monthly",
+        action="store_true",
+        help="add monthly measured and simulated flow of the best run to that file",
+    )
 
     p = sub.add_parser(
         "bundle-calibration",
@@ -508,7 +513,7 @@ def main(argv: list[str] | None = None) -> int:
                 distributed=not args.semi_only,
                 workers=args.workers,
                 seed=args.seed,
-                progress=Progress(args.progress),
+                progress=Progress(args.progress, args.progress_monthly),
             )
         elif args.cmd == "bundle-calibration":
             from rffm_wetspa.bundle import build_calibration_bundle, write_bundle

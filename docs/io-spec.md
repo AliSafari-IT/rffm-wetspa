@@ -264,6 +264,15 @@ a reader always finds a complete one.
 | `model` | `semi` or `distributed`; null in the `reference` and `validation` steps, also with `--semi-only` |
 | `done`, `total` | Model runs of this step: finished, and planned. An optimiser can stop before its plan is used up |
 | `objective_value`, `am` | Best objective value so far, and the AM of that run; null outside the calibration step. With a Box-Cox objective both start again when λ has been estimated |
+| `scores` | One `[objective value, AM]` for each run of the search, in the order in which the runs ended; null for what could not be computed, such as a failed run. The runs around the search, for example those for the statistics, have none |
+| `scores_from` | Only with a Box-Cox objective: how many of the scores were made with the first λ. Their objective values do not compare with the later ones; their AM does |
+| `best_parameters` | The values of the best run so far |
+| `sensitivity` | After the sensitivity analysis: for each parameter its `name` and `am`, the mean change of AM over the whole range (μ*) |
+| `monthly` | Only with `--progress-monthly`: `months`, and the monthly mean flow `observed_m3s` and `simulated_m3s` of the best run so far; null for a month with less than 80 % of its values |
+
+A key is left out until there is something to tell, and the last five stay until the end. All
+of them are about the calibration period only: the validation period is not looked at before
+the search has ended.
 
 ## Exit codes
 
