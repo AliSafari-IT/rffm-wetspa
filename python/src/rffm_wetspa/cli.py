@@ -332,7 +332,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--range", action="append", metavar="NAME=LOWER:UPPER")
     p.add_argument("--method", choices=sorted(cal.METHODS), default="dds")
     p.add_argument("--objective", choices=cal.OBJECTIVES, default="nse")
-    p.add_argument("--budget", type=int, default=300, help="semi-distributed runs")
+    p.add_argument(
+        "--budget",
+        type=int,
+        default=300,
+        help="semi-distributed runs; 0: sensitivity analysis only",
+    )
     p.add_argument("--distributed-budget", type=int, default=0, help="then distributed runs (slow)")
     p.add_argument("--trajectories", type=int, default=10, help="sensitivity trajectories")
     p.add_argument("--levels", type=int, default=4)
@@ -342,6 +347,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--workers", type=int, default=1, help="model runs in parallel")
     p.add_argument("--seed", type=int, default=1)
+    p.add_argument(
+        "--progress", type=Path, metavar="FILE", help="JSON file, replaced after every model run"
+    )
+
+    p = sub.add_parser(
+        "bundle-calibration",
+        help="pack a finished calibrate-basin folder into one JSON file for the website",
+    )
+    p.add_argument("folder", type=Path, help="output folder of calibrate-basin")
+    p.add_argument("-o", "--output", type=Path, default=Path("calibration-results.json"))
+    p.add_argument("--include-observed", action="store_true", help="add observed discharge")
 
     p = sub.add_parser(
         "pestpp",
@@ -438,6 +454,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "sensitivity":
             _sensitivity(args)
         elif args.cmd == "calibrate-basin":
+            from rffm_wetspa.progress import Progress
             from rffm_wetspa.workflow import calibrate_basin
 
             calibrate_basin(
@@ -459,7 +476,15 @@ def main(argv: list[str] | None = None) -> int:
                 distributed=not args.semi_only,
                 workers=args.workers,
                 seed=args.seed,
+                progress=Progress(args.progress),
             )
+        elif args.cmd == "bundle-calibration":
+            from rffm_wetspa.bundle import build_calibration_bundle, write_bundle
+
+            write_bundle(build_calibration_bundle(args.folder, args.include_observed), args.output)
+            observed = "with" if args.include_observed else "without"
+            size = args.output.stat().st_size / 1024
+            print(f"wrote {args.output} ({size:.0f} KiB, {observed} observed discharge)")
         elif args.cmd == "pestpp":
             _pestpp(args)
     except (WetSpaError, FileNotFoundError, ValueError, ImportError) as exc:

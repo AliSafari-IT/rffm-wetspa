@@ -28,6 +28,8 @@ from rffm_wetspa.config import WetSpaConfig
 from rffm_wetspa.runner import WetSpaError, run
 
 Period = tuple[datetime, datetime]
+#: Called with the objective value and the AM of each new best run.
+OnBest = Callable[[float, float], None]
 #: A simulator maps parameter values to (times, simulated, observed) discharge.
 Simulator = Callable[[dict[str, float]], tuple[list[datetime], list[float], list[float]]]
 
@@ -48,6 +50,7 @@ class WetSpaSimulator:
         executable: Path | None = None,
         keep_runs: bool = False,
         timeout: float | None = None,
+        on_run: Callable[[], None] | None = None,
     ) -> None:
         if target == "outlet" and config.obs_discharge_file is None:
             raise ValueError("calibrating at the outlet needs obs_discharge_file")
@@ -58,6 +61,7 @@ class WetSpaSimulator:
         self.workdir = Path(workdir or tempfile.mkdtemp(prefix="wetspa-cal-"))
         self.workdir.mkdir(parents=True, exist_ok=True)
         self.executable, self.keep_runs, self.timeout = executable, keep_runs, timeout
+        self.on_run = on_run  # called after every model run, also a failed one
         self._count = 0
         self._lock = threading.Lock()
         self.runs = 0
@@ -80,6 +84,8 @@ class WetSpaSimulator:
                 self.runs += 1
             if not self.keep_runs:
                 shutil.rmtree(out, ignore_errors=True)
+            if self.on_run:
+                self.on_run()
 
 
 def _window(
@@ -157,6 +163,7 @@ def calibrate(
     workers: int = 1,
     analyse_result: bool = True,
     auto_lambda: bool = False,
+    on_best: OnBest | None = None,
     **options: object,
 ) -> CalibrationResult:
     """Calibrate the parameters in `specs` against the observed discharge.
@@ -186,13 +193,14 @@ def calibrate(
                 specs,
                 first,
                 method,
-                max(2, int(budget * 0.4)),
+                _first_budget(budget),
                 calibration,
                 seed,
                 map_fn,
                 x0_model,
                 extras0,
                 options,
+                on_best,
             )
             best_vals = r1[0]
             times, sim, obs = simulator({k: best_vals[k] for k in p_names})
@@ -200,6 +208,8 @@ def calibrate(
             lam = boxcox_lambda(s_c, o_c, obj.offset)
             lam_hist = [1.0, lam]
             obj = Objective(obj.kind, lam, obj.offset, obj.arima, obj.extras_bounds)
+            if on_best:
+                on_best(math.inf, math.nan)  # values with another λ do not compare
             x0_model = [s.to_unit(best_vals[s.name]) for s in specs]
             res = _optimise(
                 simulator,
@@ -213,6 +223,7 @@ def calibrate(
                 x0_model,
                 _initial_extras(simulator, specs, obj, calibration, best_vals),
                 options,
+                on_best,
             )
             trace = r1[4] + [(n + r1[2], f) for n, f in res[4]]
             res = (res[0], res[1], res[2] + r1[2], res[3], trace)
@@ -230,6 +241,7 @@ def calibrate(
                 x0_model,
                 extras0,
                 options,
+                on_best,
             )
         best, f_best, nfev, message, trace = res
         values = {k: best[k] for k in p_names}
@@ -287,6 +299,61 @@ def calibrate(
     )
 
 
+def _first_budget(budget: int) -> int:
+    """The share of the calibration with λ = 1, when λ is estimated."""
+    return max(2, int(budget * 0.4))
+
+
+def planned_runs(
+    specs: Sequence[ParameterSpec], objective: Objective, budget: int, auto_lambda: bool = False
+) -> int:
+    """Model runs of :func:`calibrate`, when the optimiser uses its whole budget."""
+    runs = budget + 1  # the best set again
+    stages = 1
+    if objective.kind.startswith("boxcox") and auto_lambda:
+        runs += 1  # the residuals that give lambda
+        stages = 2
+    if objective.extra_names:
+        runs += stages  # the starting ARIMA coefficients
+    if objective.least_squares:
+        runs += len(specs) + len(objective.extra_names)  # the statistics
+    return runs
+
+
+def check_budget(
+    method: str,
+    objective: Objective,
+    budget: int,
+    n_parameters: int,
+    auto_lambda: bool = False,
+) -> None:
+    """Refuse a combination that cannot work, before any model run."""
+    needed = 2
+    if method == "gml":
+        if not objective.least_squares:
+            raise ValueError(
+                f"gml needs a sum of squares (sse, nse, boxcox or boxcox_arima), "
+                f"not {objective.kind}"
+            )
+        # One run at the start, one per parameter, and three to try a step.
+        needed = n_parameters + len(objective.extra_names) + 4
+    least = needed
+    if objective.kind.startswith("boxcox") and auto_lambda:  # two calibrations
+        while min(_first_budget(least), least - _first_budget(least)) < needed:
+            least += 1
+    if budget < least:
+        raise ValueError(
+            f"{method} with {objective.kind} needs a budget of at least {least} model runs"
+        )
+
+
+def _am(sim: list[float], obs: list[float]) -> float:
+    try:
+        return metrics.aggregated_measure(sim, obs)
+    except (ValueError, ZeroDivisionError):
+        return math.nan
+
+
 def _dw(r: list[float]) -> float:
     try:
         return metrics.durbin_watson(r)
@@ -338,11 +405,15 @@ def _optimise(
     x0_model: list[float],
     extras0: list[float],
     options: dict,
+    on_best: OnBest | None = None,
 ) -> tuple[dict[str, float], float, int, str, list[tuple[int, float]]]:
     all_specs = list(specs) + _extra_specs(obj)
     n_model = len(specs)
+    f_best = math.inf
+    lock = threading.Lock()
 
     def evaluate(u: list[float]) -> Evaluation:
+        nonlocal f_best
         vals = [s.from_unit(v) for s, v in zip(all_specs, u, strict=True)]
         try:
             times, sim, obs = simulator(
@@ -353,6 +424,11 @@ def _optimise(
             return Evaluation(math.inf)
         extras = vals[n_model:]
         f = obj.value(s_c, o_c, extras)
+        if on_best:
+            with lock:
+                if f < f_best:
+                    f_best = f
+                    on_best(f, _am(s_c, o_c))
         r = None
         if obj.least_squares and math.isfinite(f):
             r = obj.residuals(s_c, o_c, extras)
