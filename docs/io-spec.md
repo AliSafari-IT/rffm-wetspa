@@ -212,7 +212,7 @@ paths, and holds observed discharge only with `--include-observed`.
 | `sensitivity` | Morris screening: `method`, `trajectories`, `runs`, `failed_runs`, `rank_by` and `parameters` |
 | `stages` | One per calibration stage, empty without a calibration: `model`, `objective`, `objective_value`, `runs`, and `trace`, a list of `[model runs, best objective value]` |
 | `seconds` | Duration of the whole calibration |
-| `results` | A results bundle (above) of the calibrated run with the model of the last stage; of the semi-distributed reference run without a calibration |
+| `results` | A results bundle (above) of the calibrated run with the model of the last stage; of the semi-distributed reference run without a calibration. Its `metrics` cover the calibration period only; the scores of both periods are in `runs` |
 
 The objective value is minimised: for `nse`, `log_nse`, `kge` and `am` it is 1 minus the
 measure.
@@ -225,7 +225,7 @@ a reader always finds a complete one.
 | Key | Content |
 |---|---|
 | `step` | `reference`, `sensitivity`, `calibration` or `validation` |
-| `model` | `semi` or `distributed`; null in a step that runs both |
+| `model` | `semi` or `distributed`; null in the `reference` and `validation` steps, also with `--semi-only` |
 | `done`, `total` | Model runs of this step: finished, and planned. An optimiser can stop before its plan is used up |
 | `objective_value`, `am` | Best objective value so far, and the AM of that run; null outside the calibration step. With a Box-Cox objective both start again when λ has been estimated |
 

@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 from datetime import datetime, timedelta
 
 import pytest
@@ -13,7 +14,13 @@ from rffm_wetspa.config import WetSpaConfig
 from rffm_wetspa.progress import Progress
 from rffm_wetspa.results import read_timeseries
 from rffm_wetspa.synthetic import make_basin_folder
-from rffm_wetspa.workflow import calibrate_basin, find_validation_table, join_tables, read_table
+from rffm_wetspa.workflow import (
+    calibrate_basin,
+    check_periods,
+    find_validation_table,
+    join_tables,
+    read_table,
+)
 
 # -- without the model ----------------------------------------------------------------
 
@@ -132,6 +139,69 @@ def test_impossible_settings_are_refused_before_any_run(tmp_path, options, messa
     assert not (tmp_path / "out").exists()
 
 
+def _day(text, end=False):
+    return datetime.fromisoformat(text) + timedelta(hours=23 * end, minutes=59 * end)
+
+
+CAL = "2002-06-01..2003-05-31"
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (["--calibration", "2003-06-01..2002-06-01"], "before it starts on 2003-06-01"),
+        (["--calibration", CAL, "--validation", "2003-09-01..2003-07-01"], "validation .* before"),
+        (["--calibration", "2001-06-01..2002-12-31"], "not inside the record"),
+        (["--calibration", "2002-06-01..2005-01-01"], "2001-10-01 to 2003-08-31"),
+        (["--calibration", CAL, "--validation", "2003-06-01..2003-09-01"], "validation .* record"),
+        (["--calibration", "2001-12-01..2002-12-31"], "inside the warm-up of 100 days"),
+        (
+            ["--calibration", CAL, "--validation", "2003-05-31..2003-08-31"],
+            "validation period starts on 2003-05-31, inside the calibration period, "
+            "which ends on 2003-05-31",
+        ),
+        (
+            ["--calibration", CAL, "--validation", "2002-02-01..2002-06-01"],
+            "calibration period starts on 2002-06-01, inside the validation period",
+        ),
+        (["--calibration", "2002-06-01..2002-06-02"], "has 2 measured flow values"),
+        (["--calibration", "2002-02-01..2002-02-28"], "has 0 measured flow values"),
+        (["--params", ""], "at least one parameter"),
+        (["--params", "kg,none"], "not a calibratable"),
+        (["--range", "kg=0.2:0.1"], "kg"),
+    ],
+)
+def test_wrong_setup_stops_before_the_first_run(tmp_path, monkeypatch, capsys, options, message):
+    root = make_basin_folder(tmp_path / "basin", nsteps=700)
+    config = root / "run" / "wetspa.json"
+    q = WetSpaConfig.load(config).obs_discharge_file
+    header, *rows = q.read_text().splitlines()
+    february = ["2002", "2"]
+    rows = [" ".join([*r.split()[:4], "-999"]) if r.split()[:2] == february else r for r in rows]
+    q.write_text("\n".join([header, *rows]) + "\n")
+
+    def no_run(*args, **kwargs):
+        raise AssertionError("a model run was started")
+
+    monkeypatch.setattr("rffm_wetspa.workflow.run", no_run)
+    monkeypatch.setattr("rffm_wetspa.workflow.find_executable", lambda: "none")
+    args = ["calibrate-basin", str(config), "-o", str(tmp_path / "out"), "--warmup-days", "100"]
+    assert cli.main([*args, *options]) == 2
+    assert re.search(message, capsys.readouterr().err)
+    assert not (tmp_path / "out" / "wetspa.json").exists()
+
+
+def test_right_periods_are_accepted(tmp_path):
+    root = make_basin_folder(tmp_path / "basin", nsteps=700)
+    cfg = WetSpaConfig.load(root / "run" / "wetspa.json")
+    calibration = (_day("2002-01-09"), _day("2003-02-28", end=True))
+    check_periods(cfg, 100, calibration, None)
+    # up to the last day of the record, and a validation before the calibration
+    check_periods(cfg, 100, calibration, (_day("2003-03-01"), _day("2003-08-31", end=True)))
+    later = (_day("2003-01-01"), _day("2003-08-31", end=True))
+    check_periods(cfg, 100, later, (_day("2002-02-01"), _day("2002-12-31", end=True)))
+
+
 # -- with the model ---------------------------------------------------------------------
 
 
@@ -190,6 +260,7 @@ def test_calibrate_basin_end_to_end(tmp_path, wetspa_bin, capsys):
     md = (out / "report.md").read_text()
     assert "## Goodness of fit" in md and "Val NSL" in md and "## Sensitivity (Morris)" in md
     cfg = WetSpaConfig.load(out / "calibrated.json")
+    assert cfg.model == "distributed"  # that of the last stage
     assert cfg.precip_file == out / "inputs" / "P.txt"
     assert len(read_table(cfg.precip_file).rows) == 1095
     stages = json.loads((out / "calibration.json").read_text())["stages"]
@@ -290,8 +361,18 @@ def test_calibration_bundle(tmp_path, wetspa_bin):
     trace = data["stages"][0]["trace"]
     assert trace[-1][1] == pytest.approx(data["stages"][0]["objective_value"])
 
+    assert WetSpaConfig.load(out / "wetspa.json").model == "distributed"
+    assert WetSpaConfig.load(out / "calibrated.json").model == "semi"
+
     results = data["results"]
     assert results["format"] == "rffm-results"
+    # The scores are those of the report, for the calibration period alone.
+    metrics = results["metrics"]
+    assert [metrics["start"], metrics["end"]] == data["periods"]["calibration"]
+    report = json.loads((out / "report.json").read_text())["runs"][1]
+    for measure in MEASURES:
+        assert metrics["scores"][measure] == pytest.approx(report["calibration"][measure])
+        assert data["runs"][1]["validation"][measure] == report["validation"][measure]
     q = read_timeseries(out / "runs" / "calibrated-semi" / "discharge.csv")
     assert results["discharge"]["q_m3s"] == pytest.approx(q["q_m3s"], rel=1e-5)
     for p in data["parameters"]:

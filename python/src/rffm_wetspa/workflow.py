@@ -21,7 +21,8 @@ with one command and a report at the end:
 
 Everything is written to ``<output>``: ``report.md`` (the tables to read),
 ``report.json``, ``sensitivity.json``, ``calibration.json``, ``wetspa.json`` (the working
-configuration), ``calibrated.json`` (it with the calibrated parameters) and ``runs/``.
+configuration), ``calibrated.json`` (it with the calibrated parameters
+and the model they were fitted with) and ``runs/``.
 """
 
 from __future__ import annotations
@@ -150,6 +151,63 @@ def prepare_inputs(
     joined = read_table(update["precip_file"])
     validation = (joined.times[steps], joined.times[-1])
     return cfg.model_copy(update=update), calibration, validation
+
+
+def check_periods(
+    cfg: WetSpaConfig, warmup_days: float, calibration: Period, validation: Period | None
+) -> None:
+    """Refuse periods that cannot be calibrated or validated, before any model run (#43)."""
+    times = read_table(cfg.precip_file).times
+    first, last = times[0], times[-1]
+    step = timedelta(hours=cfg.dt_hours)
+    warm = first + timedelta(days=warmup_days)
+    # The model reads observed discharge row by row along the precipitation table.
+    rows = read_table(cfg.obs_discharge_file).rows  # type: ignore[arg-type]
+    try:
+        observed = [float(row.split()[4]) for row in rows]
+    except (ValueError, IndexError) as exc:
+        raise ValueError(f"{cfg.obs_discharge_file}: every row needs an observed value") from exc
+
+    def day(t: datetime) -> str:
+        return f"{t:%Y-%m-%d}" if cfg.dt_hours == 24 else f"{t:%Y-%m-%d %H:%M}"
+
+    periods = {"calibration": calibration, "validation": validation}
+    for name, period in periods.items():
+        if period is None:
+            continue
+        start, end = period
+        if end < start:
+            raise ValueError(
+                f"The {name} period ends on {day(end)}, before it starts on {day(start)}."
+            )
+        # A period given in days ends at 23:59, after the last step of a daily record.
+        if start < first or end >= last + step:
+            raise ValueError(
+                f"The {name} period, {day(start)} to {day(end)}, is not inside the record, "
+                f"which runs from {day(first)} to {day(last)}."
+            )
+        if start < warm:
+            raise ValueError(
+                f"The {name} period starts on {day(start)}, inside the warm-up of "
+                f"{warmup_days:g} days, which ends on {day(warm)}. Start later or use a "
+                "shorter warm-up."
+            )
+        values = [
+            v
+            for t, v in zip(times, observed, strict=False)
+            if start <= t <= end and v >= 0  # negative and NaN mean missing
+        ]
+        if len(values) < 3:
+            raise ValueError(
+                f"The {name} period, {day(start)} to {day(end)}, has {len(values)} measured "
+                "flow values. It needs at least 3."
+            )
+    if validation and calibration[0] <= validation[1] and validation[0] <= calibration[1]:
+        a, b = sorted(periods, key=lambda name: periods[name][0])  # type: ignore[index]
+        raise ValueError(
+            f"The {b} period starts on {day(periods[b][0])}, inside the {a} period, "  # type: ignore[index]
+            f"which ends on {day(periods[a][1])}."  # type: ignore[index]
+        )
 
 
 def _scores(times: Sequence[datetime], sim, obs, period: Period | None) -> dict | None:
@@ -314,7 +372,9 @@ def calibrate_basin(
     With ``budget`` 0 it stops after the sensitivity analysis and calibrates nothing.
     """
     started = time.monotonic()
-    names = list(params or cal.DEFAULT_PARAMETERS)
+    names = list(cal.DEFAULT_PARAMETERS if params is None else params)
+    if not names:
+        raise ValueError("Choose at least one parameter to calibrate.")
     obj = cal.Objective(objective)
     auto_lambda = objective.startswith("boxcox")
     if budget:
@@ -332,6 +392,8 @@ def calibrate_basin(
     cal_p, val_p = calibration or cal_p, validation or val_p
     if cfg.obs_discharge_file is None:
         raise ValueError("calibration needs obs_discharge_file in the configuration")
+    check_periods(cfg, warmup_days, cal_p, val_p)
+    specs = cal.parameter_specs(names, ranges or {}, cfg.parameters, cfg.dt_hours)
     cfg = cfg.model_copy(update={"maps": [], "quiet": True, "output_dir": output / "runs"})
     cfg.save(output / "wetspa.json")
     log(f"calibration {_period_text(cal_p)}, validation {_period_text(val_p)}")
@@ -353,7 +415,6 @@ def calibrate_basin(
         )
         progress.run_done()
 
-    specs = cal.parameter_specs(names, ranges or {}, cfg.parameters, cfg.dt_hours)
     semi = cfg.model_copy(update={"model": "semi"})
 
     log(f"sensitivity: {trajectories * (len(specs) + 1)} semi-distributed runs ...")
@@ -406,7 +467,10 @@ def calibrate_basin(
         (output / "calibration.json").write_text(
             json.dumps({"stages": stages}, indent=2, default=str) + "\n"
         )
-        calibrated = cal.calibrated_config(cfg, result)  # type: ignore[arg-type]
+        # With the model of the last stage: the values are fitted to that one.
+        calibrated = cal.calibrated_config(  # type: ignore[arg-type]
+            cfg.model_copy(update={"model": stage_plan[-1][0]}), result
+        )
         calibrated.save(output / "calibrated.json")
 
         progress.start("validation", len(models))
