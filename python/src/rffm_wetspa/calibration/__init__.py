@@ -12,8 +12,10 @@ from rffm_wetspa.calibration.calibrate import (
     WetSpaSimulator,
     calibrate,
     calibrated_config,
+    check_budget,
     compare,
     comparison_table,
+    planned_runs,
 )
 from rffm_wetspa.calibration.objectives import (
     OBJECTIVES,
@@ -51,10 +53,12 @@ __all__ = [
     "boxcox_lambda",
     "calibrate",
     "calibrated_config",
+    "check_budget",
     "compare",
     "comparison_table",
     "fit_ar",
     "minimize",
     "narrow_ranges",
     "parameter_specs",
+    "planned_runs",
 ]

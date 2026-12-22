@@ -158,6 +158,41 @@ parameters and the scores. `--warmup-days N` leaves the first N days out of the 
 
 Series have six significant digits. Gauges other than the outlet and maps are not included.
 
+## Calibration bundle
+
+`rffm-wetspa bundle-calibration FOLDER -o FILE` packs the output folder of a finished
+`calibrate-basin` into one JSON file. It does not run the model. It stops when the last
+calibration in the folder did not finish. Like a results bundle it never holds local
+paths, and holds observed discharge only with `--include-observed`.
+
+| Key | Content |
+|---|---|
+| `format`, `schema` | `"rffm-calibration"` and `1`; `schema` changes only when a key is removed or changes meaning |
+| `created`, `generator`, `title` | UTC time, package version, and the title of the run |
+| `settings` | `method`, `objective`, `budget`, `distributed_budget`, `warmup_days`; `budget` 0 means a sensitivity analysis without calibration |
+| `periods` | `calibration` and `validation`, each `[start, end]`; `validation` is null without one |
+| `parameters` | List of `name`, `lower`, `upper`, `reference`, `calibrated` (null without a calibration) |
+| `runs` | List of `name` (`reference`/`calibrated`), `model` (`semi`/`distributed`) and the scores in `calibration` and `validation`, AM first |
+| `sensitivity` | Morris screening: `method`, `trajectories`, `runs`, `failed_runs`, `rank_by` and `parameters` |
+| `stages` | One per calibration stage, empty without a calibration: `model`, `objective`, `objective_value`, `runs`, and `trace`, a list of `[model runs, best objective value]` |
+| `seconds` | Duration of the whole calibration |
+| `results` | A results bundle (above) of the calibrated run with the model of the last stage; of the semi-distributed reference run without a calibration |
+
+The objective value is minimised: for `nse`, `log_nse`, `kge` and `am` it is 1 minus the
+measure.
+
+## Progress file
+
+`rffm-wetspa calibrate-basin --progress FILE` replaces this file after every model run, so
+a reader always finds a complete one.
+
+| Key | Content |
+|---|---|
+| `step` | `reference`, `sensitivity`, `calibration` or `validation` |
+| `model` | `semi` or `distributed`; null in a step that runs both |
+| `done`, `total` | Model runs of this step: finished, and planned. An optimiser can stop before its plan is used up |
+| `objective_value`, `am` | Best objective value so far, and the AM of that run; null outside the calibration step. With a Box-Cox objective both start again when λ has been estimated |
+
 ## Exit codes
 
 `0` success, `1` usage error, `2` invalid input or run error (message on stderr,

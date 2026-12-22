@@ -169,6 +169,12 @@ Morris and local sensitivities), `report.json`, `sensitivity.json`, `calibration
 `wetspa.json` (the working configuration), `calibrated.json` and `runs/`. `--semi-only`
 skips the distributed runs; `--workers` runs models in parallel.
 
+`--budget 0` stops after the sensitivity analysis: it calibrates nothing and writes no
+`calibrated.json`. `--progress FILE` keeps a small JSON file up to date after every model
+run, for a program that shows how far a long calibration is.
+`rffm-wetspa bundle-calibration <output> -o FILE` packs a finished calibration into one
+file for the website. Both files are described in [io-spec.md](io-spec.md).
+
 ### project1
 
 project1's data are private, so it is calibrated on the machine that holds them with

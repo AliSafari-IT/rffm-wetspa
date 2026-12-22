@@ -39,6 +39,7 @@ from rffm_wetspa import metrics
 from rffm_wetspa.calibration.calibrate import Period, _window
 from rffm_wetspa.calibration.sensitivity import MEASURE_LABELS, morris
 from rffm_wetspa.config import WetSpaConfig
+from rffm_wetspa.progress import Progress
 from rffm_wetspa.runner import find_executable, run
 
 #: Measures reported per period, in report order (AM, NSE, NSH, NSL, KGE, PBIAS).
@@ -194,6 +195,11 @@ def _fit_table(runs: list[dict], validation: bool) -> str:
     return "\n".join(lines)
 
 
+def _say(message: str) -> None:
+    # At once, because the output of a program that is read by another one is held back.
+    print(message, flush=True)
+
+
 def _period_text(p: Period | None) -> str:
     return "–" if p is None else f"{p[0]:%Y-%m-%d} – {p[1]:%Y-%m-%d}"
 
@@ -208,13 +214,17 @@ def report_markdown(report: dict) -> str:
         "",
         f"* Calibration period: {cal_p} (after {report['warmup_days']:g} warm-up days)",
         f"* Validation period: {val_p}",
-        f"* Calibrated parameters: {', '.join(f'`{n}`' for n in report['parameters'])}",
-        f"* Method: {report['method']}, objective {report['objective']}, "
-        f"{report['budget']} runs (semi-distributed)"
-        + (
-            f", then {report['distributed_budget']} runs distributed"
-            if report["distributed_budget"]
-            else ""
+        f"* Parameters: {', '.join(f'`{n}`' for n in report['parameters'])}",
+        (
+            f"* Method: {report['method']}, objective {report['objective']}, "
+            f"{report['budget']} runs (semi-distributed)"
+            + (
+                f", then {report['distributed_budget']} runs distributed"
+                if report["distributed_budget"]
+                else ""
+            )
+            if report["budget"]
+            else "* Sensitivity analysis only, without a calibration"
         ),
         "",
         "AM is the aggregated measure, NSH the Nash-Sutcliffe efficiency of high flows and "
@@ -224,7 +234,7 @@ def report_markdown(report: dict) -> str:
         "",
         report["fit_table"],
         "",
-        "## Calibrated parameters",
+        "## Calibrated parameters" if report["budget"] else "## Parameters",
         "",
         "| Parameter | Lower | Upper | Reference | Calibrated |",
         "|---|---|---|---|---|",
@@ -232,7 +242,9 @@ def report_markdown(report: dict) -> str:
     for p in report["parameter_table"]:
         lines.append(
             f"| `{p['name']}` | {p['lower']:.4g} | {p['upper']:.4g} | "
-            f"{p['reference']:.4g} | {p['calibrated']:.4g} |"
+            f"{p['reference']:.4g} | "
+            + ("–" if p["calibrated"] is None else f"{p['calibrated']:.4g}")
+            + " |"
         )
     sens = report.get("sensitivity")
     if sens:
@@ -289,10 +301,24 @@ def calibrate_basin(
     workers: int = 1,
     seed: int | None = 1,
     executable: Path | None = None,
-    log: Callable[[str], None] = print,
+    log: Callable[[str], None] = _say,
+    progress: Progress | None = None,
 ) -> dict:
-    """Run the whole workflow and write the report; returns ``report.json``'s content."""
+    """Run the whole workflow and write the report; returns ``report.json``'s content.
+
+    With ``budget`` 0 it stops after the sensitivity analysis and calibrates nothing.
+    """
     started = time.monotonic()
+    names = list(params or cal.DEFAULT_PARAMETERS)
+    obj = cal.Objective(objective)
+    auto_lambda = objective.startswith("boxcox")
+    if budget:
+        cal.check_budget(method, obj, budget, len(names), auto_lambda)
+    if distributed and distributed_budget:
+        if not budget:
+            raise ValueError("a distributed budget needs a semi-distributed budget first")
+        cal.check_budget(method, obj, distributed_budget, len(names), auto_lambda)
+    progress = progress or Progress()
     exe = Path(executable or find_executable()).resolve()
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -307,6 +333,7 @@ def calibrate_basin(
 
     models = ["semi", "distributed"] if distributed else ["semi"]
     runs = []
+    progress.start("reference", len(models))
     for model in models:
         log(f"reference run ({model}) ...")
         runs.append(
@@ -319,55 +346,78 @@ def calibrate_basin(
                 exe,
             )
         )
+        progress.run_done()
 
-    names = list(params or cal.DEFAULT_PARAMETERS)
     specs = cal.parameter_specs(names, ranges or {}, cfg.parameters, cfg.dt_hours)
     semi = cfg.model_copy(update={"model": "semi"})
 
     log(f"sensitivity: {trajectories * (len(specs) + 1)} semi-distributed runs ...")
-    sim = cal.WetSpaSimulator(semi, executable=exe, workdir=output / "runs" / "sensitivity")
+    progress.start("sensitivity", trajectories * (len(specs) + 1), "semi")
+    sim = cal.WetSpaSimulator(
+        semi,
+        executable=exe,
+        workdir=output / "runs" / "sensitivity",
+        on_run=progress.run_done,
+    )
     sens = morris(sim, specs, trajectories, levels, cal_p, seed, workers, rank_by)
     (output / "sensitivity.json").write_text(json.dumps(sens.to_dict(), indent=2) + "\n")
     log("sensitivity ranking: " + ", ".join(sens.ranking()))
 
-    log(f"calibration: {method}, {budget} semi-distributed runs ...")
-    obj = cal.Objective(objective)
-    kwargs = dict(
-        objective=obj,
-        calibration=cal_p,
-        validation=val_p,
-        seed=seed,
-        workers=workers,
-        auto_lambda=objective.startswith("boxcox"),
-    )
-    sim = cal.WetSpaSimulator(semi, executable=exe, workdir=output / "runs" / "calibration")
-    result = cal.calibrate(sim, specs, method, budget=budget, **kwargs)  # type: ignore[arg-type]
-    stages = [result.to_dict()]
-    if distributed and distributed_budget > 0:
-        log(f"calibration: {method}, {distributed_budget} distributed runs ...")
-        narrowed = cal.narrow_ranges(specs, result.parameters)
-        dist = cfg.model_copy(update={"model": "distributed"})
-        sim = cal.WetSpaSimulator(dist, executable=exe, workdir=output / "runs" / "calibration")
-        result = cal.calibrate(sim, narrowed, method, budget=distributed_budget, **kwargs)  # type: ignore[arg-type]
-        stages.append(result.to_dict())
-    (output / "calibration.json").write_text(
-        json.dumps({"stages": stages}, indent=2, default=str) + "\n"
-    )
-    calibrated = cal.calibrated_config(cfg, result)
-    calibrated.save(output / "calibrated.json")
-
-    for model in models:
-        log(f"validation run ({model}) ...")
-        runs.append(
-            _evaluate_run(
-                "calibrated",
-                calibrated.model_copy(update={"model": model}),
-                output / "runs" / f"calibrated-{model}",
-                cal_p,
-                val_p,
-                exe,
+    result = None
+    stages = []
+    if budget:
+        stage_plan = [("semi", specs, budget)]
+        if distributed and distributed_budget > 0:
+            stage_plan.append(("distributed", None, distributed_budget))
+        for model, stage_specs, stage_budget in stage_plan:
+            log(
+                f"calibration: {method}, {stage_budget} "
+                f"{'semi-distributed' if model == 'semi' else 'distributed'} runs ..."
             )
+            if stage_specs is None:  # around the semi-distributed optimum
+                stage_specs = cal.narrow_ranges(specs, result.parameters)  # type: ignore[union-attr]
+            planned = cal.planned_runs(stage_specs, obj, stage_budget, auto_lambda)
+            progress.start("calibration", planned, model)
+            sim = cal.WetSpaSimulator(
+                cfg.model_copy(update={"model": model}),
+                executable=exe,
+                workdir=output / "runs" / "calibration",
+                on_run=progress.run_done,
+            )
+            result = cal.calibrate(
+                sim,
+                stage_specs,
+                method,
+                obj,
+                stage_budget,
+                calibration=cal_p,
+                validation=val_p,
+                seed=seed,
+                workers=workers,
+                auto_lambda=auto_lambda,
+                on_best=progress.best,
+            )
+            stages.append(result.to_dict())
+        (output / "calibration.json").write_text(
+            json.dumps({"stages": stages}, indent=2, default=str) + "\n"
         )
+        calibrated = cal.calibrated_config(cfg, result)  # type: ignore[arg-type]
+        calibrated.save(output / "calibrated.json")
+
+        progress.start("validation", len(models))
+        for model in models:
+            log(f"validation run ({model}) ...")
+            runs.append(
+                _evaluate_run(
+                    "calibrated",
+                    calibrated.model_copy(update={"model": model}),
+                    output / "runs" / f"calibrated-{model}",
+                    cal_p,
+                    val_p,
+                    exe,
+                )
+            )
+            progress.run_done()
 
     report = {
         "title": cfg.title,
@@ -376,6 +426,10 @@ def calibrate_basin(
         "executable": str(exe),
         "warmup_days": warmup_days,
         "periods": {"calibration": _period_text(cal_p), "validation": _period_text(val_p)},
+        "period_limits": {
+            name: None if p is None else [t.isoformat(timespec="minutes") for t in p]
+            for name, p in (("calibration", cal_p), ("validation", val_p))
+        },
         "parameters": names,
         "method": method,
         "objective": objective,
@@ -387,7 +441,7 @@ def calibrate_basin(
                 "lower": s.lower,
                 "upper": s.upper,
                 "reference": getattr(cfg.parameters, s.name),
-                "calibrated": result.parameters[s.name],
+                "calibrated": result.parameters[s.name] if result else None,
             }
             for s in specs
         ],
@@ -396,7 +450,7 @@ def calibrate_basin(
         "sensitivity": sens.to_dict(),
         "sensitivity_table": sens.markdown(),
         "composite_sensitivity": (
-            [p.__dict__ for p in result.analysis.parameters] if result.analysis else None
+            [p.__dict__ for p in result.analysis.parameters] if result and result.analysis else None
         ),
         "seconds": round(time.monotonic() - started, 1),
     }

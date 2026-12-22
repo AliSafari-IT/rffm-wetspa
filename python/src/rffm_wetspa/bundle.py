@@ -3,7 +3,8 @@
 ``build_bundle`` reads the outputs of an earlier ``rffm-wetspa run``; it never runs the
 model. The file is meant to leave the machine, so it holds no local paths, and observed
 discharge only when asked for. Goodness-of-fit scores are included either way. The format
-is described in docs/io-spec.md, "Results bundle".
+is described in docs/io-spec.md, "Results bundle". ``build_calibration_bundle`` does the
+same for the output folder of ``rffm-wetspa calibrate-basin`` (#38).
 """
 
 from __future__ import annotations
@@ -20,6 +21,8 @@ from rffm_wetspa.runner import RunResult, WetSpaError
 
 FORMAT = "rffm-results"
 SCHEMA = 1
+CALIBRATION_FORMAT = "rffm-calibration"
+CALIBRATION_SCHEMA = 1
 DISCHARGE = ("q_m3s", "qs_m3s", "qi_m3s", "qg_m3s")
 BALANCE = (
     "rain_mm",
@@ -96,6 +99,64 @@ def build_bundle(
             "discharge": discharge,
             "balance_mm": {name: round(sum(balance[name]), 3) for name in BALANCE},
             "metrics": metrics,
+        }
+    )
+
+
+def build_calibration_bundle(folder: str | Path, include_observed: bool = False) -> dict[str, Any]:
+    """The bundle of a finished ``calibrate-basin`` in its output folder.
+
+    Keys are picked one by one, because the report also holds local paths.
+    """
+    folder = Path(folder)
+    report_file, base_file = folder / "report.json", folder / "wetspa.json"
+    # wetspa.json is written first and the report last, so an older report is left over.
+    if not (report_file.is_file() and base_file.is_file()):
+        raise WetSpaError(f"no finished calibration in {folder}")
+    if report_file.stat().st_mtime < base_file.stat().st_mtime:
+        raise WetSpaError(f"the last calibration in {folder} did not finish")
+    report = json.loads(report_file.read_text())
+    if "period_limits" not in report:
+        raise WetSpaError(f"the calibration in {folder} is from an older version: run it again")
+
+    stages = []
+    if report["budget"]:
+        stages = json.loads((folder / "calibration.json").read_text())["stages"]
+        name, model = "calibrated", stages[-1]["model"]
+    else:
+        name, model = "reference", "semi"
+    config = WetSpaConfig.load(folder / ("calibrated.json" if stages else "wetspa.json"))
+    config = config.model_copy(
+        update={"model": model, "maps": [], "output_dir": folder / "runs" / f"{name}-{model}"}
+    )
+    results = build_bundle(config, include_observed, report["warmup_days"])
+    return _clean(
+        {
+            "format": CALIBRATION_FORMAT,
+            "schema": CALIBRATION_SCHEMA,
+            "created": results["created"],
+            "generator": results["generator"],
+            "title": report["title"],
+            "settings": {
+                k: report[k]
+                for k in ("method", "objective", "budget", "distributed_budget", "warmup_days")
+            },
+            "periods": report["period_limits"],
+            "parameters": report["parameter_table"],
+            "runs": [
+                {k: r[k] for k in ("name", "model", "calibration", "validation")}
+                for r in report["runs"]
+            ],
+            "sensitivity": {
+                k: report["sensitivity"][k]
+                for k in ("method", "trajectories", "runs", "failed_runs", "rank_by", "parameters")
+            },
+            "stages": [
+                {k: s[k] for k in ("model", "objective", "objective_value", "runs", "trace")}
+                for s in stages
+            ],
+            "seconds": report["seconds"],
+            "results": results,
         }
     )
 

@@ -10,8 +10,10 @@ from rffm_wetspa import cli
 from rffm_wetspa.calibration import ParameterSpec
 from rffm_wetspa.calibration.sensitivity import MEASURES, morris, trajectories
 from rffm_wetspa.config import WetSpaConfig
+from rffm_wetspa.progress import Progress
+from rffm_wetspa.results import read_timeseries
 from rffm_wetspa.synthetic import make_basin_folder
-from rffm_wetspa.workflow import find_validation_table, join_tables, read_table
+from rffm_wetspa.workflow import calibrate_basin, find_validation_table, join_tables, read_table
 
 # -- without the model ----------------------------------------------------------------
 
@@ -74,6 +76,55 @@ def test_join_tables(tmp_path):
     _write(b, datetime(2000, 1, 11), 5, stations=3)
     with pytest.raises(ValueError, match="stations"):
         join_tables(a, b, tmp_path / "x.txt", 10, 24)
+
+
+def test_progress_keeps_a_complete_file(tmp_path):
+    path = tmp_path / "new" / "progress.json"
+    progress = Progress(path)
+    progress.start("calibration", 2, "semi")
+    assert json.loads(path.read_text()) == {
+        "step": "calibration",
+        "model": "semi",
+        "done": 0,
+        "total": 2,
+        "objective_value": None,
+        "am": None,
+    }
+    progress.best(0.4, math.nan)
+    for _ in range(3):
+        progress.run_done()
+    data = json.loads(path.read_text())
+    assert (data["done"], data["total"]) == (3, 3)  # never more than 100 %
+    assert (data["objective_value"], data["am"]) == (0.4, None)
+    progress.start("validation", 1)
+    assert json.loads(path.read_text())["objective_value"] is None
+    assert [f.name for f in path.parent.iterdir()] == ["progress.json"]
+
+
+def test_a_progress_file_that_cannot_be_written_stops_nothing(tmp_path):
+    (tmp_path / "progress.json").mkdir()
+    progress = Progress(tmp_path / "progress.json")
+    progress.start("reference", 1)
+    progress.run_done()
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"budget": 1}, "at least 2"),
+        ({"budget": -5}, "at least 2"),
+        ({"method": "gml", "objective": "am"}, "sum of squares"),
+        ({"method": "gml", "budget": 5}, "gml needs at least 8"),
+        # 40 % of the budget goes to the calibration that gives lambda
+        ({"method": "gml", "objective": "boxcox", "budget": 19}, "gml needs at least 20"),
+        ({"budget": 0, "distributed_budget": 5}, "semi-distributed budget first"),
+        ({"distributed_budget": 1}, "at least 2"),
+    ],
+)
+def test_impossible_settings_are_refused_before_any_run(tmp_path, options, message):
+    with pytest.raises(ValueError, match=message):
+        calibrate_basin(tmp_path / "none.json", tmp_path / "out", executable="none", **options)
+    assert not (tmp_path / "out").exists()
 
 
 # -- with the model ---------------------------------------------------------------------
@@ -149,3 +200,119 @@ def test_sensitivity_command(tmp_path, wetspa_bin, capsys):
     data = json.loads(out.read_text())
     assert data["runs"] == 6 and sorted(data["ranking"]) == ["k_ep", "kg"]
     assert "AM μ* (σ)" in capsys.readouterr().out
+
+
+class _Recorder(Progress):
+    """Keeps every state that a reader of the file could see."""
+
+    def __init__(self, path):
+        super().__init__(path)
+        self.seen = []
+
+    def _write(self):
+        super()._write()
+        self.seen.append(json.loads(self._path.read_text()))
+
+    def last(self, step, model=None):
+        return [s for s in self.seen if (s["step"], s["model"]) == (step, model)][-1]
+
+
+@pytest.mark.parametrize(
+    ("method", "objective"), [("dds", "nse"), ("dds", "am"), ("gml", "boxcox_arima")]
+)
+def test_progress_counts_every_model_run(tmp_path, wetspa_bin, method, objective):
+    config = _split_basin(tmp_path / "basin", 500, 700)
+    progress = _Recorder(tmp_path / "progress.json")
+    report = calibrate_basin(
+        config,
+        tmp_path / "out",
+        validation_suffix="_2",
+        warmup_days=100,
+        method=method,
+        objective=objective,
+        budget=40 if method == "gml" else 10,
+        trajectories=2,
+        distributed=False,
+        workers=2,
+        progress=progress,
+    )
+    steps = list(dict.fromkeys(s["step"] for s in progress.seen))
+    assert steps == ["reference", "sensitivity", "calibration", "validation"]
+    for step, model in (("reference", None), ("sensitivity", "semi"), ("validation", None)):
+        state = progress.last(step, model)
+        assert state["done"] == state["total"]
+    state = progress.last("calibration", "semi")
+    stage = json.loads((tmp_path / "out" / "calibration.json").read_text())["stages"][0]
+    assert state["done"] == stage["runs"] <= state["total"]
+    if method == "dds":  # uses its whole budget, so the plan is exact
+        assert state["done"] == state["total"]
+    assert state["objective_value"] == pytest.approx(stage["objective_value"])
+    assert state["am"] == pytest.approx(report["runs"][-1]["calibration"]["am"])
+
+
+def _bundle(folder, out, *options):
+    assert cli.main(["bundle-calibration", str(folder), "-o", str(out), *options]) == 0
+
+    def fail(token):
+        raise AssertionError(f"{token} is not strict JSON")
+
+    return json.loads(out.read_text(), parse_constant=fail)
+
+
+def test_calibration_bundle(tmp_path, wetspa_bin):
+    config = _split_basin(tmp_path / "basin", 500, 700)
+    out = tmp_path / "calibration"
+    args = ["calibrate-basin", str(config), "-o", str(out), "--validation-suffix", "_2"]
+    args += ["--warmup-days", "100", "--budget", "8", "--trajectories", "2", "--semi-only"]
+    assert cli.main([*args, "--progress", str(tmp_path / "progress.json")]) == 0
+    assert json.loads((tmp_path / "progress.json").read_text())["step"] == "validation"
+
+    file = tmp_path / "results.json"
+    data = _bundle(out, file)
+    text = file.read_text()
+    assert str(tmp_path) not in text
+    for word in ("q_obs", "Q.txt", "output_dir", "executable"):
+        assert word not in text
+
+    assert (data["format"], data["schema"]) == ("rffm-calibration", 1)
+    assert data["settings"]["budget"] == 8 and data["settings"]["objective"] == "nse"
+    assert data["periods"]["calibration"] == ["2002-01-09T00:00", "2003-02-12T00:00"]
+    assert data["periods"]["validation"] == ["2003-02-13T00:00", "2003-08-31T00:00"]
+    assert [r["name"] for r in data["runs"]] == ["reference", "calibrated"]
+    assert list(data["runs"][1]["validation"])[0] == "am"
+    assert len(data["parameters"]) == 6 and data["parameters"][0]["calibrated"] is not None
+    assert len(data["sensitivity"]["parameters"]) == 6
+    trace = data["stages"][0]["trace"]
+    assert trace[-1][1] == pytest.approx(data["stages"][0]["objective_value"])
+
+    results = data["results"]
+    assert results["format"] == "rffm-results"
+    q = read_timeseries(out / "runs" / "calibrated-semi" / "discharge.csv")
+    assert results["discharge"]["q_m3s"] == pytest.approx(q["q_m3s"], rel=1e-5)
+    for p in data["parameters"]:
+        assert results["parameters"][p["name"]] == p["calibrated"]
+
+    observed = _bundle(out, file, "--include-observed")["results"]["discharge"]["q_obs_m3s"]
+    assert len(observed) == 700
+
+    # A later calibration in the same folder that did not finish.
+    base = out / "wetspa.json"
+    base.write_text(base.read_text())
+    assert cli.main(["bundle-calibration", str(out), "-o", str(file)]) == 2
+    assert cli.main(["bundle-calibration", str(tmp_path), "-o", str(file)]) == 2
+
+
+def test_sensitivity_without_calibration(tmp_path, wetspa_bin):
+    root = make_basin_folder(tmp_path / "basin", nsteps=200)
+    out = tmp_path / "calibration"
+    args = ["calibrate-basin", str(root / "run" / "wetspa.json"), "-o", str(out)]
+    args += ["--warmup-days", "50", "--budget", "0", "--trajectories", "2", "--semi-only"]
+    assert cli.main(args) == 0
+    assert not (out / "calibrated.json").exists()
+    md = (out / "report.md").read_text()
+    assert "Sensitivity analysis only" in md and "## Sensitivity (Morris)" in md
+    data = _bundle(out, tmp_path / "results.json")
+    assert [r["name"] for r in data["runs"]] == ["reference"]
+    assert data["stages"] == [] and data["periods"]["validation"] is None
+    assert all(p["calibrated"] is None for p in data["parameters"])
+    assert data["results"]["parameters"]["k_run"] == data["parameters"][0]["reference"]
