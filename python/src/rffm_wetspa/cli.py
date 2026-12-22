@@ -77,6 +77,31 @@ def _compare_reference(new: Path, baseline: Path, tolerance: float) -> int:
     return 0
 
 
+def _dmip2(args: argparse.Namespace) -> int:
+    from rffm_wetspa import dmip2
+
+    data = dmip2.run_testbed(args.testbed, args.basin, args.model, reuse=args.reuse)
+    result = data["result"]
+    js, html = dmip2.write_outputs(data, args.output or args.testbed / "report" / args.model)
+    print(
+        f"{result['targets_met']} of {result['targets']} parent-basin results are in the "
+        "paper's AM category or better"
+    )
+    print(f"wrote {js}\nwrote {html} (open it in a browser)")
+    if args.save_baseline:
+        args.save_baseline.write_text(js.read_text())
+        print(f"wrote baseline {args.save_baseline}")
+    if args.baseline:
+        diffs = dmip2.compare(result, json.loads(args.baseline.read_text()), args.tolerance)
+        if diffs:
+            print(f"{len(diffs)} difference(s) from {args.baseline}:")
+            for d in diffs[:50]:
+                print(f"  {d}")
+            return 1
+        print(f"same as {args.baseline} (relative tolerance {args.tolerance:g})")
+    return 0
+
+
 def _calibrate(args: argparse.Namespace) -> dict:
     cfg = WetSpaConfig.load(args.config)
     if args.model:
@@ -267,6 +292,19 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tolerance", type=float, default=1e-6)
 
     p = sub.add_parser(
+        "dmip2",
+        help="DMIP2 testbed: run with the published parameters and compare with the paper",
+    )
+    p.add_argument("testbed", type=Path, help="folder with <basin>/run/wetspa.json")
+    p.add_argument("--basin", action="append", help="only this parent basin (repeatable)")
+    p.add_argument("--model", choices=["distributed", "semi"], default="distributed")
+    p.add_argument("--reuse", action="store_true", help="score the last run, do not run again")
+    p.add_argument("-o", "--output", type=Path, help="folder for testbed.json and report.html")
+    p.add_argument("--baseline", type=Path, help="compare the scores with this testbed.json")
+    p.add_argument("--tolerance", type=float, default=1e-6, help="relative, for --baseline")
+    p.add_argument("--save-baseline", type=Path, help="write testbed.json here too")
+
+    p = sub.add_parser(
         "parameters", help="global parameters: a-priori values and ranges for a time step"
     )
     p.add_argument("--dt-hours", type=int, default=24, help="model time step (h)")
@@ -442,6 +480,8 @@ def main(argv: list[str] | None = None) -> int:
                 return _compare_reference(runs[0].path, args.baseline, args.tolerance)
         elif args.cmd == "compare-reference":
             return _compare_reference(args.new, args.baseline, args.tolerance)
+        elif args.cmd == "dmip2":
+            return _dmip2(args)
         elif args.cmd == "parameters":
             if args.dt_hours < 1:
                 raise ValueError("--dt-hours must be >= 1")

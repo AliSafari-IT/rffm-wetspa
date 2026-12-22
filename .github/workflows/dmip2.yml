@@ -1,0 +1,54 @@
+name: DMIP2 testbed
+
+# Weekly regression on a real basin: Baron Fork at Eldon (DMIP2), 11 years of hourly steps
+# with the published WetSpa parameters, compared with the stored scores. See
+# testbasins/dmip2/README.md.
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "testbasins/dmip2/**"
+      - "python/src/rffm_wetspa/dmip2*"
+      - ".github/workflows/dmip2.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  eldon:
+    name: Baron Fork at Eldon (${{ matrix.model }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [semi, distributed]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the model
+        run: |
+          sudo apt-get update && sudo apt-get install -y gfortran cmake
+          cmake -S core -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e python
+      - name: Run and compare with the stored scores
+        env:
+          RFFM_WETSPA_BIN: ${{ github.workspace }}/build/wetspa
+        run: |
+          mkdir -p /tmp/testbed
+          tar -xJf testbasins/dmip2/eldo2.tar.xz -C /tmp/testbed
+          rffm-wetspa dmip2 /tmp/testbed --model ${{ matrix.model }} -o report \
+            --baseline testbasins/dmip2/baseline-${{ matrix.model }}.json --tolerance 1e-4
+      - name: Keep the report page
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dmip2-report-${{ matrix.model }}
+          path: report/
+          if-no-files-found: ignore

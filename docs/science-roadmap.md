@@ -26,7 +26,7 @@ Symbols: the papers call the global parameters m1…m6; in the code they are
 | 5 | Predictive uncertainty (low, medium and high flows, largest peak) | [T] ch. 4.4 | 4 | Issue #13 |
 | 6 | Runoff coefficient for high flows (antecedent effective rainfall) | [T] Eq. 4.14, [J2] Eq. 3 | – | **Implemented** (`runoff_scheme = 'antecedent'`); to be evaluated on DMIP2, #8 |
 | 7 | Per-subbasin baseflow recession from Boussinesq | [T] ch. 5, [J2] Eq. 4–9 | 2 | Issue #9 |
-| 8 | DMIP2 Oklahoma testbed: data, set-up, reproduction targets | [J1], [J2], [S] | 2, data pipeline | Issue #10, data-pipeline #7 |
+| 8 | DMIP2 Oklahoma testbed: data, set-up, reproduction targets | [J1], [J2], [S] | 2, data pipeline | **Testbed built** ([dmip2.md](dmip2.md)), targets not met yet, #10 |
 | 9 | Nested-basin validation: calibrate parent, predict interior points as ungauged | [J2] | 2, 4, 8 | Issue #11 |
 | 10 | Benchmarks against lumped models | [S] | 3, 8 | Issue #14 |
 

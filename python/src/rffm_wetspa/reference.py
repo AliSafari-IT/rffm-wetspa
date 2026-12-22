@@ -217,6 +217,14 @@ def compare(new: dict[str, Any], baseline: dict[str, Any], tolerance: float = 1e
     """Differences between two references: numbers off by more than ``tolerance``
     (relative, or absolute below 1), and values or keys present in only one of them."""
     diffs: list[str] = []
+    for section in COMPARED:
+        diffs += compare_values(new.get(section), baseline.get(section), section, tolerance)
+    return diffs
+
+
+def compare_values(new: Any, baseline: Any, where: str, tolerance: float = 1e-6) -> list[str]:
+    """Differences between two nested values; ``where`` names them in the messages."""
+    diffs: list[str] = []
 
     def walk(a: Any, b: Any, where: str) -> None:
         if isinstance(a, dict) and isinstance(b, dict):
@@ -234,8 +242,7 @@ def compare(new: dict[str, Any], baseline: dict[str, Any], tolerance: float = 1e
         elif a != b:
             diffs.append(f"{where}: {a!r} vs baseline {b!r}")
 
-    for section in COMPARED:
-        walk(new.get(section), baseline.get(section), section)
+    walk(new, baseline, where)
     return diffs
 
 

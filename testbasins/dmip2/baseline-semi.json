@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "model": "semi",
+  "doi": "10.2166/hydro.2013.216",
+  "basins": {
+    "eldo2": {
+      "name": "Baron Fork River at Eldon",
+      "parameters": {
+        "k_run": 14.17,
+        "p_max": 181.3,
+        "k_ep": 0.938,
+        "g_max": 86.0,
+        "ki": 3.42,
+        "kg": 0.00108
+      },
+      "gauges": {
+        "eldo2": {
+          "calibration": {
+            "simulated": {
+              "am": 0.4739881437519476,
+              "nse": 0.2675785004888015,
+              "nse_high": 0.11523861455859752,
+              "log_nse": 0.4375075256209362,
+              "rmod": 0.2032901337417502,
+              "pbias": 4.890420297470897,
+              "category": "poor",
+              "coverage": 0.9781302297276738
+            },
+            "published": {
+              "am": 0.7,
+              "category": "very good"
+            }
+          },
+          "validation": {
+            "simulated": {
+              "am": 0.44932154446486816,
+              "nse": 0.3010292699988474,
+              "nse_high": 0.21267739112550854,
+              "log_nse": -1.3989887634195646,
+              "rmod": 0.24264020267721004,
+              "pbias": 19.57048392814528,
+              "category": "poor",
+              "coverage": 0.9493497604380561
+            },
+            "published": {
+              "am": 0.69,
+              "category": "good"
+            }
+          }
+        },
+        "dutch": {
+          "calibration": {
+            "simulated": {
+              "am": 0.3295194790686487,
+              "nse": 0.06385546232337114,
+              "nse_high": 0.0185146404879708,
+              "log_nse": 0.30864854968148603,
+              "rmod": 0.0587124143200633,
+              "pbias": 13.400943943748825,
+              "category": "very poor",
+              "coverage": 0.9774456108321923
+            },
+            "published": {
+              "am": 0.46,
+              "category": "poor"
+            }
+          },
+          "validation": {
+            "simulated": {
+              "am": 0.20585051536508756,
+              "nse": 0.07797835729812441,
+              "nse_high": 0.08068144622186646,
+              "log_nse": -0.25988889570682305,
+              "rmod": 0.0889091237464855,
+              "pbias": 54.933593494934726,
+              "category": "very poor",
+              "coverage": 0.9100216746520648
+            },
+            "published": {
+              "am": 0.53,
+              "category": "poor"
+            }
+          }
+        },
+        "peach": {
+          "calibration": {
+            "simulated": {
+              "am": 0.4986777721199254,
+              "nse": 0.3623206345704806,
+              "nse_high": 0.2752351701642165,
+              "log_nse": 0.2081360721040444,
+              "rmod": 0.31273283783037953,
+              "pbias": 17.90201560410839,
+              "category": "poor",
+              "coverage": 0.8905940970637456
+            },
+            "published": {
+              "am": 0.62,
+              "category": "good"
+            }
+          },
+          "validation": {
+            "simulated": null,
+            "published": {
+              "am": 0.17,
+              "category": "very poor"
+            }
+          }
+        }
+      }
+    }
+  },
+  "periods": {
+    "calibration": [
+      "1996-10-01",
+      "2002-09-30"
+    ],
+    "validation": [
+      "2002-10-01",
+      "2006-09-30"
+    ]
+  },
+  "targets_met": 0,
+  "targets": 2
+}
