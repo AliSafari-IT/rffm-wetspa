@@ -170,6 +170,9 @@ Morris and local sensitivities), `report.json`, `sensitivity.json`, `calibration
 the model they were fitted with) and `runs/`. `--semi-only`
 skips the distributed runs; `--workers` runs models in parallel.
 
+Check the data first with `rffm-wetspa inspect wetspa.json`. It reports missing dates, copied
+stations, gaps and jumps in measured flow; see [io-spec.md](io-spec.md), "Input check".
+
 Before the first model run the command checks the periods. Each must lie inside the record,
 start after the warm-up, end after it starts and hold at least three measured flows, and the
 two may not overlap. Otherwise it stops with exit code 2 and says which dates are wrong.

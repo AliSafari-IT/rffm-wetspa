@@ -217,6 +217,42 @@ paths, and holds observed discharge only with `--include-observed`.
 The objective value is minimised: for `nse`, `log_nse`, `kge` and `am` it is 1 minus the
 measure.
 
+## Input check
+
+`rffm-wetspa inspect wetspa.json -o inspection.json` reads the station tables and grids of a
+basin and writes what a modeler should know before a calibration. It never runs the model and
+never changes a file. With `--validation-suffix _2` the validation tables are checked too, as
+one record with the first ones. The file never holds folder names, and holds measured values
+only with `--monthly`. Exit code 0 means that the check was done, also when it found errors.
+
+| Key | Content |
+|---|---|
+| `format`, `schema` | `"rffm-inspection"` and `1`; `schema` changes only when a key is removed or changes meaning |
+| `created`, `generator` | UTC time and package version |
+| `basin` | `name`, `start`, `end`, `steps`, `dt_hours`, `stations` (number per variable), `gridded` (variables given as grids), `measured_flow`, `gauges` (names), `temperature`, `snow`, and `grid`: `rows`, `columns`, `cell_size_m`, `cells`, `subbasins`, `area_km2` |
+| `model` | `semi` or `distributed`, from the configuration |
+| `parameters` | List of `name`, `unit`, `meaning`, `value` (in the configuration), `lower`, `upper`, `log` and `calibrated` (part of the six that are calibrated by default) |
+| `findings` | List, errors first: `severity` (`error` or `warning`), `code`, `message`, `table` (`precipitation`, `evaporation`, `temperature`, `flow` or null for grids), `station` (from 1, or null), `start`, `end` |
+| `fingerprint` | SHA-256 over the contents and names of all input files and the settings. It changes when the data change, not when the folder moves |
+| `monthly` | null without `--monthly`, else `months` (`YYYY-MM`), `precipitation_mm` and `evaporation_mm` (monthly totals, plain mean of the stations) and `flow_m3s` (monthly mean). A month with less than 80 % of its values is null; a variable given as grids is null as a whole |
+
+An error should block a calibration. A warning can be right for the basin, and the modeler
+decides.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `missing_file` | error | A table or a required grid is not there |
+| `unreadable_table`, `unreadable_grid` | error | A line or a grid cannot be read |
+| `dates_missing`, `dates_repeated`, `dates_out_of_order` | error | The dates do not follow each other by one time step |
+| `periods_differ` | error | A table does not have the dates of the rainfall table |
+| `values_missing` | error | Rainfall, evaporation or temperature without a value |
+| `values_negative` | error | Rainfall, evaporation or flow below zero. For flow, -1, -9, -99, -999 and -9999 (also with decimals, such as -99.9) mean "not measured" |
+| `same_series` | error or warning | Two series have the same values in one or more whole years. A warning for stations of the evaporation or the temperature table, which often share one record |
+| `no_measured_flow` | error | No measured flow at the outlet |
+| `flow_gaps` | warning | Measured flow is missing at some time steps |
+| `same_value_repeated` | warning | The same value for many days: 5 for rainfall and 20 for flow (zero not counted), 10 for temperature, 45 for evaporation |
+| `flow_jump` | warning | The yearly mean flow changes by a factor of 1.5 or more and stays there, with at least 3 years on both sides |
+
 ## Progress file
 
 `rffm-wetspa calibrate-basin --progress FILE` replaces this file after every model run, so

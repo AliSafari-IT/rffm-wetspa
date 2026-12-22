@@ -315,6 +315,21 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-o", "--output", type=Path, default=Path("sensitivity.json"))
 
     p = sub.add_parser(
+        "inspect",
+        help="check the input data of a basin before a calibration; only reads, runs no model",
+    )
+    p.add_argument("config", type=Path)
+    p.add_argument("-o", "--output", type=Path, default=Path("inspection.json"))
+    p.add_argument(
+        "--validation-suffix",
+        metavar="SUFFIX",
+        help="also check the validation tables, e.g. _2 for P_2.txt",
+    )
+    p.add_argument(
+        "--monthly", action="store_true", help="add monthly rainfall, evaporation and flow"
+    )
+
+    p = sub.add_parser(
         "calibrate-basin",
         help="reference, sensitivity, calibration and validation of a basin, with a report",
     )
@@ -453,6 +468,19 @@ def main(argv: list[str] | None = None) -> int:
             _calibrate(args)
         elif args.cmd == "sensitivity":
             _sensitivity(args)
+        elif args.cmd == "inspect":
+            from rffm_wetspa.bundle import write_bundle
+            from rffm_wetspa.inspection import inspect_basin
+
+            report = inspect_basin(
+                WetSpaConfig.load(args.config), args.validation_suffix, args.monthly
+            )
+            write_bundle(report, args.output)
+            for f in report["findings"]:
+                print(f"{f['severity']}: {f['message']}")
+            errors = sum(f["severity"] == "error" for f in report["findings"])
+            warnings = len(report["findings"]) - errors
+            print(f"wrote {args.output} ({errors} errors, {warnings} warnings)")
         elif args.cmd == "calibrate-basin":
             from rffm_wetspa.progress import Progress
             from rffm_wetspa.workflow import calibrate_basin
