@@ -402,6 +402,19 @@ def test_calibration_bundle(tmp_path, wetspa_bin):
     assert cli.main(["bundle-calibration", str(tmp_path), "-o", str(file)]) == 2
 
 
+def test_the_whole_joined_record_can_be_calibrated_without_a_validation(tmp_path, wetspa_bin):
+    config = _split_basin(tmp_path / "basin", 300, 400)
+    out = tmp_path / "calibration"
+    args = ["calibrate-basin", str(config), "-o", str(out), "--validation-suffix", "_2"]
+    args += ["--warmup-days", "50", "--budget", "2", "--trajectories", "2", "--semi-only"]
+    args += ["--calibration", "2002-01-01..2002-11-04", "--no-validation"]
+    assert cli.main([*args, "--validation", "2002-01-01..2002-02-01"]) == 2
+    assert cli.main(args) == 0
+    report = json.loads((out / "report.json").read_text())
+    assert report["periods"] == {"calibration": "2002-01-01 – 2002-11-04", "validation": "–"}
+    assert all(r["validation"] is None for r in report["runs"])
+
+
 def test_sensitivity_without_calibration(tmp_path, wetspa_bin):
     root = make_basin_folder(tmp_path / "basin", nsteps=200)
     out = tmp_path / "calibration"

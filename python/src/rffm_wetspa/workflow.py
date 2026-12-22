@@ -361,6 +361,7 @@ def calibrate_basin(
     warmup_days: float = 365.0,
     calibration: Period | None = None,
     validation: Period | None = None,
+    no_validation: bool = False,
     params: Sequence[str] | None = None,
     ranges: dict[str, tuple[float, float]] | None = None,
     method: str = "dds",
@@ -379,12 +380,15 @@ def calibrate_basin(
 ) -> dict:
     """Run the whole workflow and write the report; returns ``report.json``'s content.
 
-    With ``budget`` 0 it stops after the sensitivity analysis and calibrates nothing.
+    With ``budget`` 0 it stops after the sensitivity analysis and calibrates nothing. With
+    ``no_validation`` the second tables of ``validation_suffix`` only make the record longer.
     """
     started = time.monotonic()
     names = list(cal.DEFAULT_PARAMETERS if params is None else params)
     if not names:
         raise ValueError("Choose at least one parameter to calibrate.")
+    if no_validation and validation:
+        raise ValueError("Give a validation period or ask for none, not both.")
     obj = cal.Objective(objective)
     auto_lambda = objective.startswith("boxcox")
     if budget:
@@ -399,7 +403,8 @@ def calibrate_basin(
     output.mkdir(parents=True, exist_ok=True)
     base = WetSpaConfig.load(config_path)
     cfg, cal_p, val_p = prepare_inputs(base, validation_suffix, output / "inputs", warmup_days)
-    cal_p, val_p = calibration or cal_p, validation or val_p
+    cal_p = calibration or cal_p
+    val_p = None if no_validation else validation or val_p
     if cfg.obs_discharge_file is None:
         raise ValueError("calibration needs obs_discharge_file in the configuration")
     check_periods(cfg, warmup_days, cal_p, val_p)
