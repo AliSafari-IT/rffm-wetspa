@@ -343,6 +343,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--warmup-days", type=float, default=365.0)
     p.add_argument("--calibration", metavar="START..END", help="override the period")
     p.add_argument("--validation", metavar="START..END", help="override the period")
+    p.add_argument(
+        "--no-validation", action="store_true", help="also with --validation-suffix: no validation"
+    )
     p.add_argument("--params", default=",".join(cal.DEFAULT_PARAMETERS))
     p.add_argument("--range", action="append", metavar="NAME=LOWER:UPPER")
     p.add_argument("--method", choices=sorted(cal.METHODS), default="dds")
@@ -492,6 +495,7 @@ def main(argv: list[str] | None = None) -> int:
                 warmup_days=args.warmup_days,
                 calibration=_period(args.calibration),
                 validation=_period(args.validation),
+                no_validation=args.no_validation,
                 params=[n.strip() for n in args.params.split(",") if n.strip()],
                 ranges=_ranges(args.range),
                 method=args.method,

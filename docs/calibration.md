@@ -157,7 +157,7 @@ report (issue #20):
 
 | Step | What happens |
 |---|---|
-| Inputs | With `--validation-suffix _2`, every table (`P.txt`, `PET.txt`, `Q.txt`, `T.txt`, gauge observations) is joined with its validation table (`P_2.txt` …) into `<output>/inputs/`, so the validation period follows the calibration period without a cold start. The second table must start one step after the first. The calibration period starts after `--warmup-days` (365) and ends with the first table; the validation period covers the second. `--calibration`/`--validation` override them |
+| Inputs | With `--validation-suffix _2`, every table (`P.txt`, `PET.txt`, `Q.txt`, `T.txt`, gauge observations) is joined with its validation table (`P_2.txt` …) into `<output>/inputs/`, so the validation period follows the calibration period without a cold start. The second table must start one step after the first. The calibration period starts after `--warmup-days` (365) and ends with the first table; the validation period covers the second. `--calibration`/`--validation` override them, and `--no-validation` leaves the validation out |
 | Reference | The configuration's own parameters, semi- and fully distributed |
 | Sensitivity | Morris screening (`--trajectories`, 10) with the semi-distributed model over the calibration period |
 | Calibration | `--method` (DDS) and `--objective` (NSE) with `--budget` (300) semi-distributed runs over the a-priori ranges; `--distributed-budget N` adds a distributed stage within narrowed ranges |
