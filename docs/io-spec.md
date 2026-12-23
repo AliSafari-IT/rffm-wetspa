@@ -37,6 +37,7 @@ executable. Relative paths in a JSON file are relative to that file.
 | `model` | `distributed` (default): every grid cell. `semi`: one lumped store per subbasin, for fast first calibrations (see architecture.md, [Semi-distributed model](architecture.md#semi-distributed-model)). Same inputs and outputs; maps show each subbasin's value on its cells. With `legacy_compat` it has no gauges or maps |
 | `routing` | `river` (default): cell IUH to the subbasin river, then river IUH; needed for gauges. `outlet`: cell IUH straight to the outlet (the original default; legacy projects keep their own choice when imported) |
 | `runoff_scheme` | `original` (default): C·(θ/θs)^α. `antecedent`: once the antecedent effective rainfall CPe exceeds `m7`, pervious cells use 1 − exp(−PI/`m8`), PI in mm/h (science-roadmap.md, package 6). Not allowed with `legacy_compat` |
+| `drainage_exponent` | Exponent of the unsaturated conductivity, for percolation and interflow. `table` (default): the value p of `poreindex.asc`, as the legacy model. `brooks_corey`: 3 + 2/B = 3 + 2p (thesis Eq. 3.6; see dmip2.md), which drains a soil near field capacity far less. Not allowed with `legacy_compat` |
 | `legacy_compat` | Reproduce the legacy model exactly (see legacy-review.md) |
 | `precip_grid_file`, `pet_grid_file`, `temp_grid_file` | Optional forcing grids, each instead of the station values and the Thiessen grid of that variable. See [Gridded forcing](#gridded-forcing). Not allowed with `legacy_compat` |
 | `write_uh` | Also write `uh_cell.txt` and `uh_river.txt` |
@@ -80,7 +81,7 @@ the catchment carry `NODATA_value` (or any negative value). Row 1 is the norther
 | `runoff_co.asc` | - | Potential runoff coefficient | Land use, soil, slope |
 | `porosity.asc`, `fieldcap.asc`, `wiltingpoint.asc`, `residual.asc` | m³/m³ | Soil water contents | Soil texture |
 | `conductivity.asc` | mm/h | Saturated hydraulic conductivity | Soil texture |
-| `poreindex.asc` | - | Brooks-Corey pore-size distribution index | Soil texture |
+| `poreindex.asc` | - | Pore index p of the soil table, equal to 1/B (B: Brooks-Corey pore-size distribution index); see `drainage_exponent` | Soil texture |
 | `rootdepth.asc` | m | Root depth (0: no soil store) | Land use |
 | `interc_min.asc`, `interc_max.asc` | mm | Interception capacity range (0 max: urban/bare) | Land use (LAI) |
 | `depression.asc` | mm | Depression storage capacity | Land use, slope |
@@ -183,7 +184,7 @@ parameters and the scores. `--warmup-days N` leaves the first N days out of the 
 | `format`, `schema` | `"rffm-results"` and `1`; `schema` changes only when a key is removed or changes meaning |
 | `created`, `generator` | UTC time, and the package version that wrote the file |
 | `basin` | `name` (the run's title), `cells`, `subbasins`, `area_km2` (null when the grids are not there) |
-| `model` | `name`, `version`, `variant` (`distributed`/`semi`), `routing`, `runoff_scheme`, `legacy_compat` |
+| `model` | `name`, `version`, `variant` (`distributed`/`semi`), `routing`, `runoff_scheme`, `drainage_exponent`, `legacy_compat` |
 | `dt_hours` | Time step (h) |
 | `parameters` | Global parameters of the run |
 | `time` | `YYYY-MM-DDTHH:MM` per step, as in `discharge.csv` |

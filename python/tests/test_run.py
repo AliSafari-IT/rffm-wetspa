@@ -3,6 +3,7 @@
 import json
 import math
 import time
+from pathlib import Path
 
 import pytest
 
@@ -88,6 +89,31 @@ def test_antecedent_scheme_raises_peaks(tmp_path, wetspa_bin):
     b = run(high, executable=wetspa_bin)
     assert b.summary["runoff_scheme"] == "antecedent"
     assert max(b.discharge["qs_m3s"]) > max(a.discharge["qs_m3s"])
+
+
+@pytest.mark.parametrize("model", ["distributed", "semi"])
+def test_brooks_corey_drainage_exponent(tmp_path, wetspa_bin, model):
+    """The switch equals a poreindex grid that already holds 3 + 2/B; soils drain less."""
+    basin = make_basin(tmp_path, nsteps=200, dt_hours=24)
+    base = basin.config.model_copy(update={"maps": [], "model": model})
+
+    def go(name, **update):
+        cfg = base.model_copy(update={"output_dir": tmp_path / name, **update})
+        return run(cfg, executable=wetspa_bin)
+
+    table = go("table")
+    switch = go("switch", drainage_exponent="brooks_corey")
+    grid = Path(base.grid_dir) / "poreindex.asc"
+    head, rows = grid.read_text().splitlines()[:6], grid.read_text().splitlines()[6:]
+    rows = [
+        " ".join(str(3 + 2 * float(v)) if float(v) >= 0 else v for v in r.split()) for r in rows
+    ]
+    grid.write_text("\n".join(head + rows) + "\n")
+    changed = go("grid")
+    assert table.summary["drainage_exponent"] == "table"
+    assert switch.summary["drainage_exponent"] == "brooks_corey"
+    assert switch.discharge["q_m3s"] == pytest.approx(changed.discharge["q_m3s"])
+    assert sum(switch.balance["percolation_mm"]) < sum(table.balance["percolation_mm"])
 
 
 def test_nested_gauges(tmp_path, wetspa_bin):

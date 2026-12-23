@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DMIP2 testbed: WetSpa against the 2014 paper</title>
+<meta name="claude:search" content="Comparison of the WetSpa hydrological model with published results for the DMIP2 river basins in Oklahoma. Pick a period, a basin and a year to see the AM score per gauge next to the paper, observed and simulated flow, all scores and the parameters used.">
+<style>
+:root{color-scheme:light;--page:#f5f6f7;--surface:#fff;--ink:#191919;--ink2:#5c5c5c;--grid:#e4e4e4;--line:#d5d5d5;--sim:#257de0;--ref:#f47230;--obs:#191919;--band:#f0f1f3}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--page:#111;--surface:#191919;--ink:#efefef;--ink2:#a6a6a6;--grid:#2e2e2e;--line:#3d3d3d;--sim:#338ced;--ref:#e76624;--obs:#efefef;--band:#222}}
+:root[data-theme=dark]{color-scheme:dark;--page:#111;--surface:#191919;--ink:#efefef;--ink2:#a6a6a6;--grid:#2e2e2e;--line:#3d3d3d;--sim:#338ced;--ref:#e76624;--obs:#efefef;--band:#222}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:28px 16px 64px}
+h1{font-size:1.7rem;line-height:1.2;margin:0 0 8px;text-wrap:balance}
+h2{font-size:1.15rem;margin:0 0 4px}
+p{margin:0 0 10px;max-width:70ch}.sub{color:var(--ink2);font-size:.92rem}
+.controls{display:flex;flex-wrap:wrap;gap:12px;margin:22px 0 14px}
+label{display:grid;gap:4px;font-size:.85rem;color:var(--ink2)}
+select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:8px 10px;max-width:100%}
+select:focus-visible,svg:focus-visible{outline:2px solid var(--sim);outline-offset:2px}
+section{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px;margin-bottom:16px}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px 20px;margin:12px 0 0}
+dt{font-size:.82rem;color:var(--ink2)}dd{margin:0;font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.88rem;margin:8px 0}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.dot{width:11px;height:11px;border-radius:50%}.key{width:18px;height:0;border-top:2px solid}
+.plot{position:relative}svg{display:block;width:100%;touch-action:pan-y}
+svg text{fill:var(--ink2);font:12px system-ui,sans-serif}svg text.name{fill:var(--ink)}
+.tip{position:absolute;pointer-events:none;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 10px;font-size:.84rem;box-shadow:0 3px 12px #0002;white-space:nowrap}
+.tip b{font-variant-numeric:tabular-nums}.tip i{display:inline-block;width:14px;border-top:2px solid;margin-right:6px;vertical-align:middle}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.9rem;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:7px 10px;border-bottom:1px solid var(--grid);white-space:nowrap}
+th{font-weight:600;color:var(--ink2)}th:first-child,td:first-child{text-align:left}
+tr.parent td{font-weight:600}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>WetSpa on the DMIP2 basins, against the 2014 paper</h1>
+<p id="lead"></p>
+<p class="sub" id="how"></p>
+<div class="controls">
+<label>Period <select id="period"></select></label>
+<label>Basin <select id="basin"></select></label>
+<label>Hydrograph shows <select id="year"></select></label>
+</div>
+<section><h2>Agreement with observed flow, by gauge</h2>
+<p class="sub">AM combines volume, shape and Nash&ndash;Sutcliffe efficiency. 1 is a perfect fit. The basin outlet is in bold in the table below; the others are gauges inside the basin.</p>
+<div class="legend"><span><i class="dot" style="background:var(--sim)"></i>This model</span><span><i class="dot" style="background:var(--ref)"></i>2014 paper</span></div>
+<div class="plot" id="am"></div></section>
+<section><h2 id="hydroTitle"></h2><p id="peak"></p><p class="sub">Daily mean flow at the basin outlet, m&sup3;/s. The scores use the hourly flows.</p>
+<div class="legend"><span><i class="key" style="border-color:var(--obs)"></i>Observed</span><span><i class="key" style="border-color:var(--sim)"></i>Simulated</span></div>
+<div class="plot" id="hydro"></div></section>
+<section><h2>All scores</h2><div class="scroll"><table><thead><tr><th>Gauge</th><th>AM</th><th>AM, paper</th><th>Category</th><th>Category, paper</th><th>NSE</th><th>Volume error</th><th>Hours observed</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+<section><h2>What was run</h2><p class="sub">Parameters calibrated in the paper for the original WetSpa (Table 4). Nothing was calibrated here.</p><dl id="setup"></dl></section>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+const {result:R,daily:D}=JSON.parse(document.getElementById("data").textContent);
+const $=id=>document.getElementById(id),NS="http://www.w3.org/2000/svg";
+const el=(p,tag,attrs={},text)=>{const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(text!=null)e.textContent=text;p.appendChild(e);return e};
+const f=(v,d=2)=>v==null?"–":v.toFixed(d).replace("-","−"),pct=v=>v==null?"–":(v>0?"+":"")+f(v,0)+" %";
+const cap=s=>s[0].toUpperCase()+s.slice(1),names=Object.keys(R.basins);
+const opt=(s,v,t)=>s.add(new Option(t,v));
+const NAMES={talo2:"Tahlequah",sloa4:"Siloam Springs",eldo2:"Eldon",tifm7:"Tiff City",bluo2:"Blue",wtto2:"Watts",savoy:"Savoy",elmsp:"Elm Springs",caves:"Cave Springs",knso2:"Kansas, OK",sprin:"Springtown",wsilo:"West Siloam Springs",dutch:"Dutch Mills",peach:"Peacheater Creek",powel:"Powell",lanag:"Lanagan",connr:"Connerville"};
+const label=g=>NAMES[g]||g;
+for(const p in R.periods)opt($("period"),p,`${cap(p)}, ${R.periods[p][0]} to ${R.periods[p][1]}`);
+for(const b of names)opt($("basin"),b,R.basins[b].name);
+$("lead").textContent=`With the published parameters, ${R.targets_met} of ${R.targets} results at the basin outlets reach the quality class of the paper or a better one.`;
+$("how").textContent=`${R.model==="semi"?"Semi-distributed":"Fully distributed"} model, hourly steps, October 1995 to September 2006, first year used as warm-up. Paper: Safari & De Smedt (2014), doi:${R.doi}. Rainfall, terrain and land cover come from public replacements for the original DMIP2 data, so an exact match is not expected.${R.drainage_exponent==="brooks_corey"?" Soil drainage follows the thesis (Eq. 3.6).":""}`;
+function years(){const s=$("year"),old=s.value;s.replaceChildren();opt(s,"all","Whole period");
+ const [a,b]=R.periods[$("period").value].map(x=>+x.slice(0,4));for(let y=a;y<b;y++)opt(s,y,`Oct ${y} to Sep ${y+1}`);
+ if([...s.options].some(o=>o.value===old))s.value=old}
+function tip(box){const t=document.createElement("div");t.className="tip";t.hidden=true;box.appendChild(t);return t}
+function place(t,box,x,y){t.hidden=false;const w=box.clientWidth;t.style.left=Math.max(0,x+14+t.offsetWidth>w?x-14-t.offsetWidth:x+14)+"px";t.style.top=Math.max(0,y-t.offsetHeight/2)+"px"}
+function line(t,color,value,name){const d=document.createElement("div");if(color){const i=document.createElement("i");i.style.borderColor=color;d.append(i)}const b=document.createElement("b");b.textContent=value;d.append(b," "+name);t.append(d)}
+function drawAM(){const box=$("am"),p=$("period").value,g=R.basins[$("basin").value].gauges,ks=Object.keys(g);box.replaceChildren();
+ const W=box.clientWidth,L=Math.min(150,W*.36),Rr=14,row=34,T=26,H=T+ks.length*row+24,x=v=>L+(W-L-Rr)*Math.max(0,Math.min(1,v));
+ const s=el(box,"svg",{viewBox:`0 0 ${W} ${H}`,height:H,role:"img","aria-label":"AM per gauge, this model and the paper. The values are in the table below."});
+ const cuts=[0,.4,.55,.7,.85,1],cn=["very poor","poor","good","very good","excellent"];
+ cn.forEach((n,i)=>{const a=x(cuts[i]),b=x(cuts[i+1]);if(i%2)el(s,"rect",{x:a,y:T-6,width:b-a,height:ks.length*row+6,fill:"var(--band)"});
+  const short=b-a<60?{"very poor":"v. poor","very good":"v. good",excellent:"excel."}[n]||n:n;if(W>560)el(s,"text",{x:(a+b)/2,y:12,"text-anchor":"middle"},short)});
+ for(const c of cuts)el(s,"text",{x:x(c),y:H-6,"text-anchor":c===1?"end":"middle"},c);
+ const t=tip(box);
+ ks.forEach((k,i)=>{const y=T+i*row+row/2-3,e=g[k][p],a=e.simulated,b=e.published;
+  el(s,"text",{x:0,y:y+4,class:"name"},label(k));
+  if(a&&b)el(s,"line",{x1:x(a.am),x2:x(b.am),y1:y,y2:y,stroke:"var(--line)","stroke-width":2});
+  if(b)el(s,"circle",{cx:x(b.am),cy:y,r:6,fill:"var(--ref)",stroke:"var(--surface)","stroke-width":2});
+  if(a)el(s,"circle",{cx:x(a.am),cy:y,r:6,fill:"var(--sim)",stroke:"var(--surface)","stroke-width":2});
+  if(!a)el(s,"text",{x:L+6,y:y+4},b?"":"too few observations");
+  const h=el(s,"rect",{x:0,y:T+i*row-3,width:W,height:row,fill:"transparent"});
+  h.addEventListener("pointermove",()=>{t.replaceChildren();line(t,"var(--sim)",a?f(a.am):"–",a?"this model, "+a.category:"this model: too few observations");line(t,"var(--ref)",b?f(b.am):"–",b?"paper, "+b.category:"paper: not given");place(t,box,x(Math.max(a?a.am:0,b?b.am:0)),y)});
+  h.addEventListener("pointerleave",()=>t.hidden=true)})}
+const DAY=864e5,iso=ms=>new Date(ms).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
+let cursor=null;
+function drawHydro(){const box=$("hydro"),bn=$("basin").value,d=D[bn],p=R.periods[$("period").value],yr=$("year").value;box.replaceChildren();
+ $("hydroTitle").textContent=R.basins[bn].name;
+ const t0=Date.parse(d.start),a=yr==="all"?Date.parse(p[0]):Date.UTC(+yr,9,1),b=yr==="all"?Date.parse(p[1]):Date.UTC(+yr+1,8,30);
+ const i0=Math.round((a-t0)/DAY),i1=Math.min(d.simulated.length-1,Math.round((b-t0)/DAY)),n=i1-i0;
+ const W=box.clientWidth,H=320,L=48,Rr=8,T=10,B=26;let m=0;for(let i=i0;i<=i1;i++)m=Math.max(m,d.simulated[i],d.observed[i]||0);
+ const hi=v=>{let h=0;for(let i=i0;i<=i1;i++)h=Math.max(h,v[i]||0);return f(h,0)};
+ $("peak").textContent=`Highest daily flow in this view: ${hi(d.observed)} m³/s observed, ${hi(d.simulated)} m³/s simulated.`;
+ const raw=m/4||1,mag=10**Math.floor(Math.log10(raw)),step=[1,2,5,10].map(k=>k*mag).find(k=>k>=raw),top=Math.ceil(m/step)*step||1;
+ const x=i=>L+(W-L-Rr)*(i-i0)/n,y=v=>T+(H-T-B)*(1-v/top);
+ const s=el(box,"svg",{viewBox:`0 0 ${W} ${H}`,height:H,tabindex:0,role:"img","aria-label":"Observed and simulated daily flow. Use the arrow keys to read single days."});
+ for(let v=0;v<=top+1e-9;v+=step){el(s,"line",{x1:L,x2:W-Rr,y1:y(v),y2:y(v),stroke:"var(--grid)"});el(s,"text",{x:L-7,y:y(v)+4,"text-anchor":"end"},+v.toFixed(2))}
+ let last=-99;for(let i=i0;i<=i1;i++){const q=new Date(t0+i*DAY);if(q.getUTCDate()!==1)continue;const mo=q.getUTCMonth();
+  if(yr==="all"?mo!==0:mo%2!==1)continue;if(x(i)-last<44)continue;last=x(i);el(s,"text",{x:x(i),y:H-7,"text-anchor":"middle"},yr==="all"?q.getUTCFullYear():q.toLocaleDateString("en-GB",{month:"short",timeZone:"UTC"}))}
+ const path=(v,c)=>{let o="",up=true;for(let i=i0;i<=i1;i++){if(v[i]==null){up=true;continue}o+=(up?"M":"L")+x(i).toFixed(1)+" "+y(v[i]).toFixed(1);up=false}
+  el(s,"path",{d:o,fill:"none",stroke:c,"stroke-width":yr==="all"?1.2:2,"stroke-linejoin":"round"})};
+ path(d.observed,"var(--obs)");path(d.simulated,"var(--sim)");
+ const hair=el(s,"line",{y1:T,y2:H-B,stroke:"var(--ink2)",visibility:"hidden"}),t=tip(box);
+ const show=i=>{cursor=i=Math.max(i0,Math.min(i1,i));hair.setAttribute("x1",x(i));hair.setAttribute("x2",x(i));hair.setAttribute("visibility","visible");t.replaceChildren();
+  const h=document.createElement("div");h.textContent=iso(t0+i*DAY);t.append(h);line(t,"var(--obs)",f(d.observed[i],1),"observed");line(t,"var(--sim)",f(d.simulated[i],1),"simulated");place(t,box,x(i),70)};
+ const hide=()=>{hair.setAttribute("visibility","hidden");t.hidden=true};
+ s.addEventListener("pointermove",e=>{const r=s.getBoundingClientRect();show(i0+Math.round((e.clientX-r.left-L)/(W-L-Rr)*n))});
+ s.addEventListener("pointerleave",hide);s.addEventListener("blur",hide);
+ s.addEventListener("keydown",e=>{const k={ArrowLeft:-1,ArrowRight:1}[e.key];if(k){e.preventDefault();show((cursor??i0)+k)}})}
+function table(){const bn=$("basin").value,p=$("period").value,g=R.basins[bn].gauges;$("rows").replaceChildren(...Object.keys(g).map(k=>{const r=document.createElement("tr"),a=g[k][p].simulated,b=g[k][p].published;if(k===bn)r.className="parent";
+ for(const v of [label(k),f(a?.am),f(b?.am),a?a.category:"too few observations",b?b.category:"–",f(a?.nse),pct(a?.pbias),a?f(a.coverage*100,0)+" %":"–"])r.insertCell().textContent=v;return r}));
+ const P=R.basins[bn].parameters,S=[["Surface runoff exponent (m1)",P.k_run],["Rainfall intensity scale (m2)",P.p_max+" mm/h"],["Evaporation correction (m3)",P.k_ep],["Max. groundwater storage (m4)",P.g_max+" mm"],["Interflow factor (m5)",P.ki],["Groundwater recession (m6)",P.kg+" per hour"]];
+ $("setup").replaceChildren(...S.map(([k,v])=>{const d=document.createElement("div"),a=document.createElement("dt"),b=document.createElement("dd");a.textContent=k;b.textContent=v;d.append(a,b);return d}))}
+const draw=()=>{drawAM();drawHydro();table()};
+$("period").onchange=()=>{years();cursor=null;draw()};$("basin").onchange=()=>{cursor=null;draw()};$("year").onchange=()=>{cursor=null;drawHydro()};
+years();$("year").selectedIndex=1;let w=0;
+new ResizeObserver(()=>{const c=$("am").clientWidth;if(c&&c!==w){w=c;draw()}}).observe($("am"));
+</script>
+</body>
+</html>

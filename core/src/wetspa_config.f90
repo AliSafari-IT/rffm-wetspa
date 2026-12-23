@@ -70,6 +70,10 @@ module wetspa_config
     !> 'original'  : runoff coefficient C*(SM/porosity)**alpha
     !> 'antecedent': high-flow scheme with parameters m7, m8 (docs/science-roadmap.md, package 6)
     character(len=16) :: runoff_scheme = 'original'
+    !> Exponent of the unsaturated conductivity Ks*((SM-res)/(porosity-res))**exponent:
+    !> 'table'       : the value p of the poreindex grid, as the legacy model
+    !> 'brooks_corey': 3 + 2/B with p = 1/B, thesis Eq. 3.6 (docs/dmip2.md)
+    character(len=16) :: drainage_exponent = 'table'
     logical :: legacy_compat = .false.
     logical :: quiet = .false.
     logical :: write_uh = .false.   !< write the unit hydrographs (uh_cell.txt, uh_river.txt)
@@ -89,7 +93,7 @@ contains
     character(len=MAX_PATH) :: grid_dir, precip_file, pet_file, temp_file, obs_discharge_file, output_dir
     character(len=MAX_PATH) :: precip_grid_file, pet_grid_file, temp_grid_file
     character(len=128) :: title
-    character(len=16) :: routing, runoff_scheme, model
+    character(len=16) :: routing, runoff_scheme, drainage_exponent, model
     real(dp) :: dt_hours
     logical :: legacy_compat, quiet, write_uh
     real(dp) :: ki, kg, k_ss, k_ep, g0, g_max, t0, k_snow, k_rain, k_run, p_max, gws_exp
@@ -104,7 +108,7 @@ contains
 
     namelist /run/ title, grid_dir, precip_file, pet_file, temp_file, obs_discharge_file, &
       output_dir, dt_hours, routing, runoff_scheme, model, legacy_compat, quiet, write_uh, &
-      precip_grid_file, pet_grid_file, temp_grid_file
+      precip_grid_file, pet_grid_file, temp_grid_file, drainage_exponent
     namelist /parameters/ ki, kg, k_ss, k_ep, g0, g_max, t0, k_snow, k_rain, k_run, p_max, gws_exp, &
       m7, m8, cpe_reset_hours
     namelist /maps/ map_var, map_start, map_end
@@ -117,6 +121,7 @@ contains
     precip_grid_file = ''; pet_grid_file = ''; temp_grid_file = ''
     obs_discharge_file = ''; output_dir = cfg%output_dir; dt_hours = cfg%dt_hours
     routing = cfg%routing; runoff_scheme = cfg%runoff_scheme; model = cfg%model
+    drainage_exponent = cfg%drainage_exponent
     legacy_compat = .false.; quiet = .false.; write_uh = .false.
     read (unit, nml=run, iostat=ios, iomsg=msg)
     if (ios /= 0) call fail('in &run of '//trim(path)//': '//trim(msg))
@@ -149,6 +154,7 @@ contains
     cfg%precip_grid_file = precip_grid_file; cfg%pet_grid_file = pet_grid_file
     cfg%temp_grid_file = temp_grid_file
     cfg%runoff_scheme = runoff_scheme
+    cfg%drainage_exponent = drainage_exponent
     cfg%model = model
     cfg%params = global_params_t(ki, kg, k_ss, k_ep, g0, g_max, t0, k_snow, k_rain, k_run, p_max, gws_exp, &
       runoff_scheme == 'antecedent', m7, m8, cpe_reset_hours)
@@ -170,6 +176,10 @@ contains
     if (g_max <= 0.0_dp) call fail('&parameters: g_max must be > 0')
     if (runoff_scheme /= 'original' .and. runoff_scheme /= 'antecedent') &
       call fail("&run: runoff_scheme must be 'original' or 'antecedent'")
+    if (drainage_exponent /= 'table' .and. drainage_exponent /= 'brooks_corey') &
+      call fail("&run: drainage_exponent must be 'table' or 'brooks_corey'")
+    if (drainage_exponent == 'brooks_corey' .and. legacy_compat) &
+      call fail("&run: drainage_exponent = 'brooks_corey' cannot be used with legacy_compat")
     if (runoff_scheme == 'antecedent') then
       if (legacy_compat) call fail("&run: runoff_scheme = 'antecedent' cannot be used with legacy_compat")
       if (m7 < 0.0_dp) call fail('&parameters: m7 >= 0 is required with the antecedent runoff scheme')
