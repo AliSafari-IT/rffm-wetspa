@@ -162,6 +162,7 @@ contains
     write (unit, '(3a)') '  "drainage_exponent": "', trim(cfg%drainage_exponent), '",'
     write (unit, '(3a,i0,a)') '  "legacy_compat": ', trim(merge('true ', 'false', cfg%legacy_compat)), &
       ', "nan_replacements": ', memo%count, ','
+    write (unit, '(3a)') '  "flow_possible": ', trim(merge('true ', 'false', flow_possible())), ','
     call write_network_json(unit)
     write (unit, '(a,f12.3)') '  "runtime_seconds": ', real(count1 - count0, dp)/real(rate, dp)
     write (unit, '(a)') '}'
@@ -415,8 +416,12 @@ contains
           base = gt_s(i - 1, j)
           if (.not. cfg%legacy_compat) base = max(0.0_dp, base)
           v_rg = kg_sub(j)*base**cfg%params%gws_exp
+          if (.not. cfg%legacy_compat) v_rg = min(v_rg, base)   ! no more than there is
           qg_s = v_rg*cell_sub(j)*area/1000.0_dp/cfg%dt_hours/3600.0_dp
           v_eg(j) = (pet_s(i, j) - et_s(i, j))*gt_s(i - 1, j)/cfg%params%g_max
+          ! Evaporation takes only what is left. Without these limits the storage went below
+          ! zero, and with a small g_max and gws_exp > 1 it grew without end.
+          if (.not. cfg%legacy_compat) v_eg(j) = max(0.0_dp, min(v_eg(j), base - v_rg))
           gt_s(i, j) = gt_s(i - 1, j) + perc_s(i, j) - v_rg - v_eg(j)
           perc_h(i) = perc_h(i) + perc_s(i, j)*cell_sub(j)/n_avg
           rg_h(i) = rg_h(i) + v_rg*cell_sub(j)/n_avg
@@ -535,6 +540,15 @@ contains
         call write_grid(path, hdr, maps(:, :, m), mask)
       end do
     end subroutine write_outputs
+
+    !> False when far more water left the catchment than fell as rain and could be in the
+    !> stores at the start, or when a flow is not a number: the parameters do not fit.
+    logical function flow_possible()
+      real(dp), parameter :: MAX_STORED = 3000.0_dp   ! mm: soil, groundwater and snow
+      real(dp) :: left
+      left = sum(rs_h(1:nr) + ri_h(1:nr) + rg_h(1:nr))
+      flow_possible = left <= sum(rain_h(1:nr)) + MAX_STORED .and. sum(abs(qs + qi + qg)) <= huge(1.0_dp)
+    end function flow_possible
 
     !> River network and gauges in run.json.
     subroutine write_network_json(unit)

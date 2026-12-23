@@ -36,6 +36,7 @@ class Progress:
         self._monthly = monthly
         self._scores: list[list[float | None]] = []
         self._kept: dict[str, object] = {}
+        self._warnings: dict[str, str] = {}
         self._lock = threading.Lock()
         self._state: dict[str, object] = {}
         self._done = self._total = 0
@@ -74,6 +75,14 @@ class Progress:
                 {"name": p.name, "am": _short(p.mu_star["am"])} for p in result.parameters
             ]
             self._write()
+
+    def warn(self, about: str, text: str | None) -> None:
+        """An alert for the user. A later one about the same subject replaces it."""
+        with self._lock:
+            if text:
+                self._warnings[about] = text
+                self._kept["warnings"] = list(self._warnings.values())
+                self._write()
 
     def searched(self, run: SearchRun, best: bool) -> None:
         with self._lock:

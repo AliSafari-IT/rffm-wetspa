@@ -88,6 +88,8 @@ set-ups; **low** small effect or failure modes only.
 | 21 | With 11 parameters in `Input.txt`, `GWS_Exp` is undefined (0 in practice: constant groundwater outflow). | medium | The importer and the new core default it to 1 (linear reservoir, the WetSpa default). |
 | 22 | Percolation and interflow are not limited by the water above field capacity. | high | With daily steps and permeable soils one step can drain the soil below field capacity, even below zero (water created; the runoff coefficient then becomes NaN, turned into 0 by `MAX`). |
 | 23 | Soil evaporation is not limited by the water above the residual content. | low | Soil moisture can drop below the residual content. |
+| 24 | The exponent of the runoff formula can drop below 1, and below 0, when a step has more rain than `p_max`. | high | On dry soil the runoff can then be many times the rain. Safari (2012), Eq. 3.3, keeps the exponent at 1 or more: α = max[1, …]. **Fixed in corrected mode**. |
+| 25 | Groundwater outflow and evaporation are not limited by the water in the store. | high | With a high `kg` more leaves than there is. With a very small `g_max` and `gws_exp` above 1 the store changes sign and grows without end. **Fixed in corrected mode**. |
 
 ## How the port is verified
 

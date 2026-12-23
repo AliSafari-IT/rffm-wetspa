@@ -15,12 +15,23 @@ from rffm_wetspa.config import WetSpaConfig
 from rffm_wetspa.progress import Progress
 from rffm_wetspa.results import TimeSeries, read_gauges, read_timeseries
 
+#: Said when the model gives more water than fell as rain.
+IMPOSSIBLE_FLOW = "the model gave impossible flow, with more water than fell as rain"
 ENV_BINARY = "RFFM_WETSPA_BIN"
 WATCH_SECONDS = 1.0
 
 
 class WetSpaError(RuntimeError):
     """The model could not run or stopped with an error."""
+
+    def __init__(self, message: str, code: int | None = None) -> None:
+        super().__init__(message)
+        #: Exit code of the model program; below 0: the signal that ended it.
+        self.code = code
+
+
+class ImpossibleFlow(WetSpaError):
+    """The run ended, but more water left the catchment than fell as rain."""
 
 
 def find_executable() -> Path:
@@ -106,6 +117,11 @@ class RunResult:
     summary: dict
 
     @property
+    def possible(self) -> bool:
+        """False when far more water left the catchment than fell as rain."""
+        return self.summary.get("flow_possible", True) is not False
+
+    @property
     def discharge(self) -> TimeSeries:
         return read_timeseries(self.output_dir / "discharge.csv")
 
@@ -153,7 +169,7 @@ def run(
     elapsed = time.monotonic() - started
     if code != 0:
         tail = log.read_text().strip().splitlines()[-5:]
-        raise WetSpaError(f"wetspa failed with exit code {code}: " + " | ".join(tail))
+        raise WetSpaError(f"wetspa failed with exit code {code}: " + " | ".join(tail), code)
     summary_path = out / "run.json"
     summary = json.loads(summary_path.read_text()) if summary_path.exists() else {}
     return RunResult(output_dir=out, runtime_seconds=elapsed, summary=summary)

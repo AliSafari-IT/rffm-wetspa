@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from rffm_wetspa import __version__
+from rffm_wetspa.alerts import values_outside
 from rffm_wetspa.config import GRID_KEYS, PATH_KEYS, WetSpaConfig
 from rffm_wetspa.gridded import header_path
 from rffm_wetspa.monthly import MIN_SHARE, by_month
@@ -177,6 +178,8 @@ def inspect_basin(
     if flow is not None:
         _check_flow(flow, found)
     grid = _check_grids(config, found, files)
+    if text := values_outside(config):
+        found.add(WARNING, "parameter_out_of_range", text)
 
     found.sort(key=lambda f: f["severity"] != ERROR)
     report = {

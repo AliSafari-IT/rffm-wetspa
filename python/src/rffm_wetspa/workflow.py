@@ -37,12 +37,13 @@ from pathlib import Path
 
 from rffm_wetspa import calibration as cal
 from rffm_wetspa import metrics
+from rffm_wetspa.alerts import Trials, ranges_outside, values_outside
 from rffm_wetspa.calibration.calibrate import Period, _window
 from rffm_wetspa.calibration.sensitivity import MEASURE_LABELS, morris
 from rffm_wetspa.config import GRID_KEYS, WetSpaConfig
 from rffm_wetspa.gridded import join_gridded
 from rffm_wetspa.progress import Progress
-from rffm_wetspa.runner import find_executable, run
+from rffm_wetspa.runner import IMPOSSIBLE_FLOW, find_executable, run
 
 #: Measures reported per period, in report order (AM, NSE, NSH, NSL, KGE, PBIAS).
 REPORT_MEASURES = ("am", "nse", "nse_high", "log_nse", "kge", "pbias")
@@ -220,13 +221,31 @@ def check_periods(
         )
 
 
+def check_parameters(cfg: WetSpaConfig, names: Sequence[str]) -> None:
+    """Refuse parameters that this basin does not use, before any model run."""
+    snow = [n for n in names if n in ("t0", "k_snow", "k_rain")]
+    if snow and not cfg.parameters.snow:
+        raise ValueError(
+            f"The snow parameters ({', '.join(snow)}) cannot be calibrated, because snow is "
+            "switched off for this basin. Leave them out, or switch snow on in the settings file "
+            "of the basin (k_snow of 0 or more, and a temperature table)."
+        )
+    antecedent = [n for n in names if n in ("m7", "m8")]
+    if antecedent and cfg.runoff_scheme != "antecedent":
+        raise ValueError(
+            f"The parameters {' and '.join(antecedent)} cannot be calibrated, because this basin "
+            'does not use them. Leave them out, or set runoff_scheme to "antecedent" in the '
+            "settings file of the basin."
+        )
+
+
 def _scores(times: Sequence[datetime], sim, obs, period: Period | None) -> dict | None:
     if period is None:
         return None
     try:
         s, o = _window(times, period, sim, obs)
         full = metrics.summary(s, o)
-    except ValueError as exc:
+    except (ValueError, ArithmeticError) as exc:
         return {"error": str(exc)}
     return {k: full[k] for k in REPORT_MEASURES}
 
@@ -242,6 +261,7 @@ def _evaluate_run(
         "model": cfg.model,
         "output_dir": str(out),
         "seconds": round(res.runtime_seconds, 1),
+        "possible": res.possible,
         "calibration": _scores(ts.times, sim, obs, calibration),
         "validation": _scores(ts.times, sim, obs, validation),
     }
@@ -424,9 +444,18 @@ def calibrate_basin(
     if cfg.obs_discharge_file is None:
         raise ValueError("calibration needs obs_discharge_file in the configuration")
     check_periods(cfg, warmup_days, cal_p, val_p)
+    check_parameters(cfg, names)
     specs = cal.parameter_specs(names, ranges or {}, cfg.parameters, cfg.dt_hours)
     cfg = cfg.model_copy(update={"maps": [], "quiet": True, "output_dir": output / "runs"})
     cfg.save(output / "wetspa.json")
+
+    def alert(about: str, text: str | None) -> None:
+        if text:
+            log(f"warning: {text}")
+            progress.warn(about, text)
+
+    alert("values", values_outside(cfg))
+    alert("ranges", ranges_outside(specs, cfg.dt_hours))
     log(f"calibration {_period_text(cal_p)}, validation {_period_text(val_p)}")
 
     models = ["semi", "distributed"] if distributed else ["semi"]
@@ -445,20 +474,33 @@ def calibrate_basin(
             )
         )
         progress.run_done()
+        if not runs[-1]["possible"]:
+            alert("reference", f"With the values you have now, {IMPOSSIBLE_FLOW}.")
+
+    def trials(step: str, for_specs: Sequence[cal.ParameterSpec]) -> Trials:
+        # Told on the page at once, and in the log at the end of the step.
+        return Trials(for_specs, lambda text: progress.warn(step, f"{step}: {text}"))
+
+    def log_trials(step: str, seen: Trials) -> None:
+        if text := seen.message():
+            alert(step, f"{step}: {text}")
 
     semi = cfg.model_copy(update={"model": "semi"})
 
     log(f"sensitivity: {trajectories * (len(specs) + 1)} semi-distributed runs ...")
     progress.start("sensitivity", trajectories * (len(specs) + 1), "semi")
+    seen = trials("Sensitivity", specs)
     sim = cal.WetSpaSimulator(
         semi,
         executable=exe,
         workdir=output / "runs" / "sensitivity",
         on_run=progress.run_done,
+        on_trial=seen.ended,
     )
     sens = morris(sim, specs, trajectories, levels, cal_p, seed, workers, rank_by)
     (output / "sensitivity.json").write_text(json.dumps(sens.to_dict(), indent=2) + "\n")
     progress.sensitivity(sens)
+    log_trials("Sensitivity", seen)
     log("sensitivity ranking: " + ", ".join(sens.ranking()))
 
     result = None
@@ -481,11 +523,13 @@ def calibrate_basin(
                 stage_specs = cal.narrow_ranges(specs, result.parameters)  # type: ignore[union-attr]
             planned = cal.planned_runs(stage_specs, obj, stage_budget, auto_lambda)
             progress.start("calibration", planned, model)
+            seen = trials("Search", stage_specs)
             sim = cal.WetSpaSimulator(
                 cfg.model_copy(update={"model": model}),
                 executable=exe,
                 workdir=output / "runs" / "calibration",
                 on_run=progress.run_done,
+                on_trial=seen.ended,
             )
             result = cal.calibrate(
                 sim,
@@ -502,6 +546,7 @@ def calibrate_basin(
                 stop=stop_file.exists if stop_file else None,
             )
             stages.append(result.to_dict())
+            log_trials("Search", seen)
             if result.stopped_early:
                 log(f"search stopped early, after {result.search_runs} runs")
                 stopped_early = True
