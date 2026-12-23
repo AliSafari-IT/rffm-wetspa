@@ -157,7 +157,7 @@ report (issue #20):
 
 | Step | What happens |
 |---|---|
-| Inputs | With `--validation-suffix _2`, every table (`P.txt`, `PET.txt`, `Q.txt`, `T.txt`, gauge observations) is joined with its validation table (`P_2.txt` …) into `<output>/inputs/`, so the validation period follows the calibration period without a cold start. The second table must start one step after the first. The calibration period starts after `--warmup-days` (365) and ends with the first table; the validation period covers the second. `--calibration`/`--validation` override them |
+| Inputs | With `--validation-suffix _2`, every table (`P.txt`, `PET.txt`, `Q.txt`, `T.txt`, gauge observations) is joined with its validation table (`P_2.txt` …) into `<output>/inputs/`, so the validation period follows the calibration period without a cold start. The second table must start one step after the first. The calibration period starts after `--warmup-days` (365) and ends with the first table; the validation period covers the second. `--calibration`/`--validation` override them, and `--no-validation` leaves the validation out |
 | Reference | The configuration's own parameters, semi- and fully distributed |
 | Sensitivity | Morris screening (`--trajectories`, 10) with the semi-distributed model over the calibration period |
 | Calibration | `--method` (DDS) and `--objective` (NSE) with `--budget` (300) semi-distributed runs over the a-priori ranges; `--distributed-budget N` adds a distributed stage within narrowed ranges |
@@ -166,8 +166,16 @@ report (issue #20):
 Output folder: `report.md` (goodness of fit as AM, NSE, NSH, NSL, KGE and PBIAS in both
 periods for the reference and calibrated runs; reference and calibrated parameters;
 Morris and local sensitivities), `report.json`, `sensitivity.json`, `calibration.json`,
-`wetspa.json` (the working configuration), `calibrated.json` and `runs/`. `--semi-only`
+`wetspa.json` (the working configuration), `calibrated.json` (with the calibrated values and
+the model they were fitted with) and `runs/`. `--semi-only`
 skips the distributed runs; `--workers` runs models in parallel.
+
+Check the data first with `rffm-wetspa inspect wetspa.json`. It reports missing dates, copied
+stations, gaps and jumps in measured flow; see [io-spec.md](io-spec.md), "Input check".
+
+Before the first model run the command checks the periods. Each must lie inside the record,
+start after the warm-up, end after it starts and hold at least three measured flows, and the
+two may not overlap. Otherwise it stops with exit code 2 and says which dates are wrong.
 
 `--budget 0` stops after the sensitivity analysis: it calibrates nothing and writes no
 `calibrated.json`. `--progress FILE` keeps a small JSON file up to date after every model

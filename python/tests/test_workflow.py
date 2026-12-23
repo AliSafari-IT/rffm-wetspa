@@ -2,18 +2,25 @@
 
 import json
 import math
+import re
 from datetime import datetime, timedelta
 
 import pytest
 
 from rffm_wetspa import cli
-from rffm_wetspa.calibration import ParameterSpec
+from rffm_wetspa.calibration import ParameterSpec, SearchRun, calibrate
 from rffm_wetspa.calibration.sensitivity import MEASURES, morris, trajectories
 from rffm_wetspa.config import WetSpaConfig
 from rffm_wetspa.progress import Progress
 from rffm_wetspa.results import read_timeseries
 from rffm_wetspa.synthetic import make_basin_folder
-from rffm_wetspa.workflow import calibrate_basin, find_validation_table, join_tables, read_table
+from rffm_wetspa.workflow import (
+    calibrate_basin,
+    check_periods,
+    find_validation_table,
+    join_tables,
+    read_table,
+)
 
 # -- without the model ----------------------------------------------------------------
 
@@ -78,6 +85,20 @@ def test_join_tables(tmp_path):
         join_tables(a, b, tmp_path / "x.txt", 10, 24)
 
 
+def test_tables_are_read_as_the_model_reads_them(tmp_path):
+    root = make_basin_folder(tmp_path / "basin", nsteps=60, dt_hours=1)
+    cfg = WetSpaConfig.load(root / "run" / "wetspa.json")
+    for path in (cfg.precip_file, cfg.obs_discharge_file):
+        header, *rows = path.read_text().splitlines()
+        fields = [r.split() for r in rows]
+        rows = [" ".join([*f[:3], f"{f[3]}.5", "1.5D+00", *f[5:]]) for f in fields]
+        path.write_text("\n".join([header, *rows]) + "\n")
+    first = read_table(cfg.precip_file).times[0]
+    assert first == datetime(2001, 10, 1, 0, 30)
+    # exactly three steps
+    check_periods(cfg, 0, (first, first + timedelta(hours=2)), None)
+
+
 def test_progress_keeps_a_complete_file(tmp_path):
     path = tmp_path / "new" / "progress.json"
     progress = Progress(path)
@@ -90,14 +111,16 @@ def test_progress_keeps_a_complete_file(tmp_path):
         "objective_value": None,
         "am": None,
     }
-    progress.best(0.4, math.nan)
+    progress.searched(SearchRun(0.4, math.nan, {"kg": 0.0123456}), best=True)
     for _ in range(3):
         progress.run_done()
     data = json.loads(path.read_text())
     assert (data["done"], data["total"]) == (3, 3)  # never more than 100 %
     assert (data["objective_value"], data["am"]) == (0.4, None)
     progress.start("validation", 1)
-    assert json.loads(path.read_text())["objective_value"] is None
+    data = json.loads(path.read_text())
+    assert data["objective_value"] is None
+    assert (data["scores"], data["best_parameters"]) == ([[0.4, None]], {"kg": 0.012346})
     assert [f.name for f in path.parent.iterdir()] == ["progress.json"]
 
 
@@ -130,6 +153,69 @@ def test_impossible_settings_are_refused_before_any_run(tmp_path, options, messa
     with pytest.raises(ValueError, match=message):
         calibrate_basin(tmp_path / "none.json", tmp_path / "out", executable="none", **options)
     assert not (tmp_path / "out").exists()
+
+
+def _day(text, end=False):
+    return datetime.fromisoformat(text) + timedelta(hours=23 * end, minutes=59 * end)
+
+
+CAL = "2002-06-01..2003-05-31"
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (["--calibration", "2003-06-01..2002-06-01"], "before it starts on 2003-06-01"),
+        (["--calibration", CAL, "--validation", "2003-09-01..2003-07-01"], "validation .* before"),
+        (["--calibration", "2001-06-01..2002-12-31"], "not inside the record"),
+        (["--calibration", "2002-06-01..2005-01-01"], "2001-10-01 to 2003-08-31"),
+        (["--calibration", CAL, "--validation", "2003-06-01..2003-09-01"], "validation .* record"),
+        (["--calibration", "2001-12-01..2002-12-31"], "inside the warm-up of 100 days"),
+        (
+            ["--calibration", CAL, "--validation", "2003-05-31..2003-08-31"],
+            "validation period starts on 2003-05-31, inside the calibration period, "
+            "which ends on 2003-05-31",
+        ),
+        (
+            ["--calibration", CAL, "--validation", "2002-02-01..2002-06-01"],
+            "calibration period starts on 2002-06-01, inside the validation period",
+        ),
+        (["--calibration", "2002-06-01..2002-06-02"], "has 2 measured flow values"),
+        (["--calibration", "2002-02-01..2002-02-28"], "has 0 measured flow values"),
+        (["--params", ""], "at least one parameter"),
+        (["--params", "kg,none"], "not a calibratable"),
+        (["--range", "kg=0.2:0.1"], "kg"),
+    ],
+)
+def test_wrong_setup_stops_before_the_first_run(tmp_path, monkeypatch, capsys, options, message):
+    root = make_basin_folder(tmp_path / "basin", nsteps=700)
+    config = root / "run" / "wetspa.json"
+    q = WetSpaConfig.load(config).obs_discharge_file
+    header, *rows = q.read_text().splitlines()
+    february = ["2002", "2"]
+    rows = [" ".join([*r.split()[:4], "-999"]) if r.split()[:2] == february else r for r in rows]
+    q.write_text("\n".join([header, *rows]) + "\n")
+
+    def no_run(*args, **kwargs):
+        raise AssertionError("a model run was started")
+
+    monkeypatch.setattr("rffm_wetspa.workflow.run", no_run)
+    monkeypatch.setattr("rffm_wetspa.workflow.find_executable", lambda: "none")
+    args = ["calibrate-basin", str(config), "-o", str(tmp_path / "out"), "--warmup-days", "100"]
+    assert cli.main([*args, *options]) == 2
+    assert re.search(message, capsys.readouterr().err)
+    assert not (tmp_path / "out" / "wetspa.json").exists()
+
+
+def test_right_periods_are_accepted(tmp_path):
+    root = make_basin_folder(tmp_path / "basin", nsteps=700)
+    cfg = WetSpaConfig.load(root / "run" / "wetspa.json")
+    calibration = (_day("2002-01-09"), _day("2003-02-28", end=True))
+    check_periods(cfg, 100, calibration, None)
+    # up to the last day of the record, and a validation before the calibration
+    check_periods(cfg, 100, calibration, (_day("2003-03-01"), _day("2003-08-31", end=True)))
+    later = (_day("2003-01-01"), _day("2003-08-31", end=True))
+    check_periods(cfg, 100, later, (_day("2002-02-01"), _day("2002-12-31", end=True)))
 
 
 # -- with the model ---------------------------------------------------------------------
@@ -190,6 +276,7 @@ def test_calibrate_basin_end_to_end(tmp_path, wetspa_bin, capsys):
     md = (out / "report.md").read_text()
     assert "## Goodness of fit" in md and "Val NSL" in md and "## Sensitivity (Morris)" in md
     cfg = WetSpaConfig.load(out / "calibrated.json")
+    assert cfg.model == "distributed"  # that of the last stage
     assert cfg.precip_file == out / "inputs" / "P.txt"
     assert len(read_table(cfg.precip_file).rows) == 1095
     stages = json.loads((out / "calibration.json").read_text())["stages"]
@@ -210,8 +297,8 @@ def test_sensitivity_command(tmp_path, wetspa_bin, capsys):
 class _Recorder(Progress):
     """Keeps every state that a reader of the file could see."""
 
-    def __init__(self, path):
-        super().__init__(path)
+    def __init__(self, path, **options):
+        super().__init__(path, **options)
         self.seen = []
 
     def _write(self):
@@ -227,7 +314,7 @@ class _Recorder(Progress):
 )
 def test_progress_counts_every_model_run(tmp_path, wetspa_bin, method, objective):
     config = _split_basin(tmp_path / "basin", 500, 700)
-    progress = _Recorder(tmp_path / "progress.json")
+    progress = _Recorder(tmp_path / "progress.json", monthly=True)
     report = calibrate_basin(
         config,
         tmp_path / "out",
@@ -254,6 +341,52 @@ def test_progress_counts_every_model_run(tmp_path, wetspa_bin, method, objective
     assert state["objective_value"] == pytest.approx(stage["objective_value"])
     assert state["am"] == pytest.approx(report["runs"][-1]["calibration"]["am"])
 
+    # One score for each run of the search, and none for the runs around it.
+    scores = state["scores"]
+    if method == "dds":
+        assert len(scores) == 10
+    assert len(scores) < stage["runs"]
+    assert min(f for f, _ in scores[state.get("scores_from", 0) :]) == pytest.approx(
+        stage["objective_value"], rel=1e-4
+    )
+    assert ("scores_from" in state) == objective.startswith("boxcox")
+    assert state["best_parameters"] == pytest.approx(stage["parameters"], rel=1e-4)
+    mu = {p["name"]: p["mu_star"]["am"] for p in report["sensitivity"]["parameters"]}
+    assert {p["name"]: p["am"] for p in state["sensitivity"]} == pytest.approx(mu, rel=1e-4)
+
+    # The validation years start on 13 February 2003, and none of them is in the file.
+    monthly = progress.seen[-1]["monthly"]
+    assert (monthly["months"][0], monthly["months"][-1]) == ("2002-01", "2003-02")
+    assert len(monthly["observed_m3s"]) == len(monthly["simulated_m3s"]) == 14
+    assert progress.seen[-1]["scores"] == scores
+
+
+def test_a_failed_run_of_the_search_has_a_score_too():
+    seen = []
+
+    class Watcher:
+        def searched(self, run, best):
+            seen.append((run.objective_value, best))
+
+    def simulator(values):
+        if values["kg"] > 0.05:
+            raise ValueError("too high")
+        times = [datetime(2002, 1, 1) + timedelta(days=i) for i in range(5)]
+        return times, [values["kg"]] * 5, [0.01, 0.02, 0.03, 0.02, 0.01]
+
+    result = calibrate(
+        simulator,
+        [ParameterSpec("kg", 0.01, 0.1, 0.02)],
+        "lhs",
+        "sse",
+        12,
+        watcher=Watcher(),
+        analyse_result=False,
+    )
+    assert len(seen) == 12
+    assert any(math.isinf(f) and not best for f, best in seen)
+    assert [f for f, best in seen if best][-1] == result.objective_value
+
 
 def _bundle(folder, out, *options):
     assert cli.main(["bundle-calibration", str(folder), "-o", str(out), *options]) == 0
@@ -270,7 +403,9 @@ def test_calibration_bundle(tmp_path, wetspa_bin):
     args = ["calibrate-basin", str(config), "-o", str(out), "--validation-suffix", "_2"]
     args += ["--warmup-days", "100", "--budget", "8", "--trajectories", "2", "--semi-only"]
     assert cli.main([*args, "--progress", str(tmp_path / "progress.json")]) == 0
-    assert json.loads((tmp_path / "progress.json").read_text())["step"] == "validation"
+    progress = json.loads((tmp_path / "progress.json").read_text())
+    assert progress["step"] == "validation" and len(progress["scores"]) == 8
+    assert "monthly" not in progress  # only when asked
 
     file = tmp_path / "results.json"
     data = _bundle(out, file)
@@ -281,6 +416,7 @@ def test_calibration_bundle(tmp_path, wetspa_bin):
 
     assert (data["format"], data["schema"]) == ("rffm-calibration", 1)
     assert data["settings"]["budget"] == 8 and data["settings"]["objective"] == "nse"
+    assert (data["stopped_early"], data["search_runs"]) == (False, 8)
     assert data["periods"]["calibration"] == ["2002-01-09T00:00", "2003-02-12T00:00"]
     assert data["periods"]["validation"] == ["2003-02-13T00:00", "2003-08-31T00:00"]
     assert [r["name"] for r in data["runs"]] == ["reference", "calibrated"]
@@ -290,8 +426,18 @@ def test_calibration_bundle(tmp_path, wetspa_bin):
     trace = data["stages"][0]["trace"]
     assert trace[-1][1] == pytest.approx(data["stages"][0]["objective_value"])
 
+    assert WetSpaConfig.load(out / "wetspa.json").model == "distributed"
+    assert WetSpaConfig.load(out / "calibrated.json").model == "semi"
+
     results = data["results"]
     assert results["format"] == "rffm-results"
+    # The scores are those of the report, for the calibration period alone.
+    metrics = results["metrics"]
+    assert [metrics["start"], metrics["end"]] == data["periods"]["calibration"]
+    report = json.loads((out / "report.json").read_text())["runs"][1]
+    for measure in MEASURES:
+        assert metrics["scores"][measure] == pytest.approx(report["calibration"][measure])
+        assert data["runs"][1]["validation"][measure] == report["validation"][measure]
     q = read_timeseries(out / "runs" / "calibrated-semi" / "discharge.csv")
     assert results["discharge"]["q_m3s"] == pytest.approx(q["q_m3s"], rel=1e-5)
     for p in data["parameters"]:
@@ -305,6 +451,19 @@ def test_calibration_bundle(tmp_path, wetspa_bin):
     base.write_text(base.read_text())
     assert cli.main(["bundle-calibration", str(out), "-o", str(file)]) == 2
     assert cli.main(["bundle-calibration", str(tmp_path), "-o", str(file)]) == 2
+
+
+def test_the_whole_joined_record_can_be_calibrated_without_a_validation(tmp_path, wetspa_bin):
+    config = _split_basin(tmp_path / "basin", 300, 400)
+    out = tmp_path / "calibration"
+    args = ["calibrate-basin", str(config), "-o", str(out), "--validation-suffix", "_2"]
+    args += ["--warmup-days", "50", "--budget", "2", "--trajectories", "2", "--semi-only"]
+    args += ["--calibration", "2002-01-01..2002-11-04", "--no-validation"]
+    assert cli.main([*args, "--validation", "2002-01-01..2002-02-01"]) == 2
+    assert cli.main(args) == 0
+    report = json.loads((out / "report.json").read_text())
+    assert report["periods"] == {"calibration": "2002-01-01 – 2002-11-04", "validation": "–"}
+    assert all(r["validation"] is None for r in report["runs"])
 
 
 def test_sensitivity_without_calibration(tmp_path, wetspa_bin):
@@ -321,3 +480,104 @@ def test_sensitivity_without_calibration(tmp_path, wetspa_bin):
     assert data["stages"] == [] and data["periods"]["validation"] is None
     assert all(p["calibrated"] is None for p in data["parameters"])
     assert data["results"]["parameters"]["k_run"] == data["parameters"][0]["reference"]
+
+
+def _stop_after(runs, path):
+    """A progress file whose reader asks to stop after so many runs of the search."""
+
+    class Impatient(_Recorder):
+        def searched(self, run, best):
+            super().searched(run, best)
+            if len(self._scores) == runs:
+                path.touch()
+
+    return Impatient
+
+
+@pytest.mark.parametrize("objective", ["am", "nse", "boxcox_arima"])
+def test_a_stopped_search_keeps_the_best_values(tmp_path, wetspa_bin, objective):
+    config = _split_basin(tmp_path / "basin", 500, 700)
+    stop = tmp_path / "stop"
+    progress = _stop_after(4, stop)(tmp_path / "progress.json")
+    out = tmp_path / "out"
+    options = {"warmup_days": 100, "trajectories": 2, "distributed": False}
+    report = calibrate_basin(
+        config, out, "_2", objective=objective, budget=40, progress=progress, stop_file=stop,
+        **options,
+    )  # fmt: skip
+    # The first of the two searches of Box-Cox was stopped; its best run is scored again.
+    searched = 5 if objective == "boxcox_arima" else 4
+    assert (report["stopped_early"], report["search_runs"]) == (True, searched)
+    assert f"**Stopped early**, after {searched} of 40 runs" in (out / "report.md").read_text()
+    state = progress.last("calibration", "semi")
+    assert len(state["scores"]) == searched
+    assert state["done"] == state["total"]  # the runs that still followed were announced
+    stage = json.loads((out / "calibration.json").read_text())["stages"][0]
+    assert min(f for f, _ in state["scores"][state.get("scores_from", 0) :]) == pytest.approx(
+        stage["objective_value"], rel=1e-4
+    )
+    assert ("analysis" in stage) == (objective != "am")
+    kept = WetSpaConfig.load(out / "calibrated.json").parameters
+    assert {k: getattr(kept, k) for k in stage["parameters"]} == pytest.approx(stage["parameters"])
+    assert report["runs"][-1]["calibration"]["am"] == pytest.approx(state["am"])
+    with pytest.raises(ValueError, match="exists already"):
+        calibrate_basin(config, out, "_2", stop_file=stop, **options)
+
+
+def test_a_stop_after_the_last_run_changes_nothing(tmp_path, wetspa_bin):
+    config = _split_basin(tmp_path / "basin", 500, 700)
+    stop = tmp_path / "stop"
+    report = calibrate_basin(
+        config,
+        tmp_path / "out",
+        "_2",
+        warmup_days=100,
+        trajectories=2,
+        distributed=False,
+        budget=5,
+        progress=_stop_after(5, stop)(tmp_path / "progress.json"),
+        stop_file=stop,
+    )
+    assert stop.exists()
+    assert (report["stopped_early"], report["search_runs"]) == (False, 5)
+    assert "Stopped early" not in (tmp_path / "out" / "report.md").read_text()
+
+
+def test_a_stop_after_the_first_search_prevents_the_distributed_one(tmp_path, wetspa_bin):
+    config = _split_basin(tmp_path / "basin", 500, 700)
+    stop = tmp_path / "stop"
+    report = calibrate_basin(
+        config,
+        tmp_path / "out",
+        "_2",
+        warmup_days=100,
+        trajectories=2,
+        budget=5,
+        distributed_budget=5,
+        progress=_stop_after(5, stop)(tmp_path / "progress.json"),
+        stop_file=stop,
+    )
+    assert (report["stopped_early"], report["search_runs"]) == (True, 5)
+    stages = json.loads((tmp_path / "out" / "calibration.json").read_text())["stages"]
+    assert [stage["model"] for stage in stages] == ["semi"]
+
+
+def test_box_cox_begins_no_new_group_of_runs_after_a_stop(tmp_path, wetspa_bin):
+    config = _split_basin(tmp_path / "basin", 500, 700)
+    stop = tmp_path / "stop"
+    report = calibrate_basin(
+        config,
+        tmp_path / "out",
+        "_2",
+        warmup_days=100,
+        trajectories=2,
+        distributed=False,
+        method="lhs",
+        objective="boxcox",
+        budget=60,
+        workers=3,
+        progress=_stop_after(4, stop)(tmp_path / "progress.json"),
+        stop_file=stop,
+    )
+    assert report["stopped_early"]
+    assert report["search_runs"] <= 4 + 2 + 1  # those going on, and the best one with its λ

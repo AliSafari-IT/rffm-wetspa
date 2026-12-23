@@ -26,6 +26,7 @@ import math
 import random
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from rffm_wetspa.calibration.linalg import jtj, jtr, solve
 
@@ -41,15 +42,23 @@ class Evaluation:
 
 
 EvalFn = Callable[[Point], Evaluation]
-MapFn = Callable[[EvalFn, list[Point]], list[Evaluation]]
+MapFn = Callable[[Callable[[Point], Any], list[Point]], list[Any]]
 
 
-def serial_map(fn: EvalFn, points: list[Point]) -> list[Evaluation]:
+def serial_map(fn: Callable[[Point], Any], points: list[Point]) -> list[Any]:
     return [fn(p) for p in points]
 
 
 class BudgetExhausted(Exception):
     pass
+
+
+class SearchStopped(Exception):
+    """Somebody asked to end the search and to keep the best point so far."""
+
+
+#: Message of a search that ended because of `stop` in :func:`minimize`.
+STOPPED = "stopped early"
 
 
 @dataclass
@@ -62,10 +71,16 @@ class OptimizationResult:
 
 
 class _Tracker:
-    """Counts model runs, enforces the budget and keeps the best point and its trace."""
+    """Counts model runs, enforces the budget and keeps the best point and its trace.
 
-    def __init__(self, fn: EvalFn, budget: int, map_fn: MapFn) -> None:
-        self.fn, self.budget, self.map = fn, budget, map_fn
+    `stop` is asked before every run. Runs that are going on then still end and count.
+    """
+
+    def __init__(
+        self, fn: EvalFn, budget: int, map_fn: MapFn, stop: Callable[[], bool] | None = None
+    ) -> None:
+        self.fn, self.budget, self.map, self.stop = fn, budget, map_fn, stop
+        self._succeeded = False
         self.nfev = 0
         self.best_x: Point | None = None
         self.best = Evaluation(math.inf)
@@ -79,14 +94,28 @@ class _Tracker:
         if self.remaining <= 0:
             raise BudgetExhausted
         points = [_clip(p) for p in points[: self.remaining]]
-        results = self.map(self.fn, points)
-        for p, e in zip(points, results, strict=True):
+        results: list[Evaluation] = []
+        for p, e in zip(points, self.map(self._evaluate, points), strict=True):
+            if e is None:
+                continue
+            results.append(e)
             self.nfev += 1
             f = e.f if math.isfinite(e.f) else math.inf
             if f < self.best.f:
                 self.best, self.best_x = e, list(p)
                 self.trace.append((self.nfev, f))
+        if len(results) < len(points):
+            raise SearchStopped
         return results
+
+    def _evaluate(self, point: Point) -> Evaluation | None:
+        # Without a successful run there is nothing to keep yet.
+        if self.stop and self._succeeded and self.stop():
+            return None
+        result = self.fn(point)
+        if math.isfinite(result.f):
+            self._succeeded = True
+        return result
 
     def one(self, point: Point) -> Evaluation:
         return self.many([point])[0]
@@ -345,20 +374,26 @@ def minimize(
     x0: Point | None = None,
     seed: int | None = None,
     map_fn: MapFn = serial_map,
+    stop: Callable[[], bool] | None = None,
     **options: object,
 ) -> OptimizationResult:
-    """Minimise `fn` over [0, 1]^n with `method` in at most `budget` evaluations."""
+    """Minimise `fn` over [0, 1]^n with `method` in at most `budget` evaluations.
+
+    When `stop` returns true, no new evaluation begins and the best point so far is the result.
+    """
     if method not in METHODS:
         raise ValueError(f"unknown method {method!r}; choose from {sorted(METHODS)}")
     if budget < 2:
         raise ValueError("budget must be at least 2 model runs")
     rng = random.Random(seed)
-    tr = _Tracker(fn, budget, map_fn)
+    tr = _Tracker(fn, budget, map_fn, stop)
     start = _clip(x0) if x0 is not None else [0.5] * n
     try:
         message = METHODS[method](tr, n, rng, start, **options)
     except BudgetExhausted:
         message = "budget used"
+    except SearchStopped:
+        message = STOPPED
     if tr.best_x is None:
         raise RuntimeError("no successful model evaluation")
     return OptimizationResult(tr.best_x, tr.best.f, tr.nfev, tr.trace, message)

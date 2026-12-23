@@ -21,7 +21,8 @@ with one command and a report at the end:
 
 Everything is written to ``<output>``: ``report.md`` (the tables to read),
 ``report.json``, ``sensitivity.json``, ``calibration.json``, ``wetspa.json`` (the working
-configuration), ``calibrated.json`` (it with the calibrated parameters) and ``runs/``.
+configuration), ``calibrated.json`` (it with the calibrated parameters
+and the model they were fitted with) and ``runs/``.
 """
 
 from __future__ import annotations
@@ -55,6 +56,17 @@ class Table:
     times: list[datetime]
 
 
+def number(text: str) -> float:
+    """A value of a station table; the model also reads Fortran exponents (``1.0D+00``)."""
+    return float(text.upper().replace("D", "E"))
+
+
+def row_time(fields: Sequence[str]) -> datetime:
+    """Year, month, day and hour of a row. The hour may have a fraction, to the minute."""
+    y, m, d = (int(number(v)) for v in fields[:3])
+    return datetime(y, m, d) + timedelta(minutes=round(number(fields[3]) * 60))
+
+
 def read_table(path: Path) -> Table:
     """A station table: one header line, then ``year month day hour v1 ... vN`` rows."""
     lines = [ln for ln in Path(path).read_text().splitlines() if ln.strip()]
@@ -64,8 +76,7 @@ def read_table(path: Path) -> Table:
     for i, ln in enumerate(lines[1:], start=2):
         f = ln.split()
         try:
-            y, m, d, h = (int(float(v)) for v in f[:4])
-            times.append(datetime(y, m, d) + timedelta(hours=h))
+            times.append(row_time(f))
         except (ValueError, IndexError) as exc:
             raise ValueError(f"{path}, line {i}: expected year month day hour values") from exc
     return Table(lines[0], lines[1:], times)
@@ -152,6 +163,63 @@ def prepare_inputs(
     return cfg.model_copy(update=update), calibration, validation
 
 
+def check_periods(
+    cfg: WetSpaConfig, warmup_days: float, calibration: Period, validation: Period | None
+) -> None:
+    """Refuse periods that cannot be calibrated or validated, before any model run (#43)."""
+    times = read_table(cfg.precip_file).times
+    first, last = times[0], times[-1]
+    step = timedelta(hours=cfg.dt_hours)
+    warm = first + timedelta(days=warmup_days)
+    # The model reads observed discharge row by row along the precipitation table.
+    rows = read_table(cfg.obs_discharge_file).rows  # type: ignore[arg-type]
+    try:
+        observed = [number(row.split()[4]) for row in rows]
+    except (ValueError, IndexError) as exc:
+        raise ValueError(f"{cfg.obs_discharge_file}: every row needs an observed value") from exc
+
+    def day(t: datetime) -> str:
+        return f"{t:%Y-%m-%d}" if cfg.dt_hours == 24 else f"{t:%Y-%m-%d %H:%M}"
+
+    periods = {"calibration": calibration, "validation": validation}
+    for name, period in periods.items():
+        if period is None:
+            continue
+        start, end = period
+        if end < start:
+            raise ValueError(
+                f"The {name} period ends on {day(end)}, before it starts on {day(start)}."
+            )
+        # A period given in days ends at 23:59, after the last step of a daily record.
+        if start < first or end >= last + step:
+            raise ValueError(
+                f"The {name} period, {day(start)} to {day(end)}, is not inside the record, "
+                f"which runs from {day(first)} to {day(last)}."
+            )
+        if start < warm:
+            raise ValueError(
+                f"The {name} period starts on {day(start)}, inside the warm-up of "
+                f"{warmup_days:g} days, which ends on {day(warm)}. Start later or use a "
+                "shorter warm-up."
+            )
+        values = [
+            v
+            for t, v in zip(times, observed, strict=False)
+            if start <= t <= end and v >= 0  # negative and NaN mean missing
+        ]
+        if len(values) < 3:
+            raise ValueError(
+                f"The {name} period, {day(start)} to {day(end)}, has {len(values)} measured "
+                "flow values. It needs at least 3."
+            )
+    if validation and calibration[0] <= validation[1] and validation[0] <= calibration[1]:
+        a, b = sorted(periods, key=lambda name: periods[name][0])  # type: ignore[index]
+        raise ValueError(
+            f"The {b} period starts on {day(periods[b][0])}, inside the {a} period, "  # type: ignore[index]
+            f"which ends on {day(periods[a][1])}."  # type: ignore[index]
+        )
+
+
 def _scores(times: Sequence[datetime], sim, obs, period: Period | None) -> dict | None:
     if period is None:
         return None
@@ -231,6 +299,15 @@ def report_markdown(report: dict) -> str:
             if report["budget"]
             else "* Sensitivity analysis only, without a calibration"
         ),
+        *(
+            [
+                f"* **Stopped early**, after {report['search_runs']} of "
+                f"{report['budget'] + report['distributed_budget']} runs of the search. "
+                "The calibrated values are the best of those runs."
+            ]
+            if report["stopped_early"]
+            else []
+        ),
         "",
         "AM is the aggregated measure, NSH the Nash-Sutcliffe efficiency of high flows and "
         "NSL that of log flows (low flows); see `metrics.py`.",
@@ -293,6 +370,7 @@ def calibrate_basin(
     warmup_days: float = 365.0,
     calibration: Period | None = None,
     validation: Period | None = None,
+    no_validation: bool = False,
     params: Sequence[str] | None = None,
     ranges: dict[str, tuple[float, float]] | None = None,
     method: str = "dds",
@@ -308,13 +386,21 @@ def calibrate_basin(
     executable: Path | None = None,
     log: Callable[[str], None] = _say,
     progress: Progress | None = None,
+    stop_file: Path | None = None,
 ) -> dict:
     """Run the whole workflow and write the report; returns ``report.json``'s content.
 
-    With ``budget`` 0 it stops after the sensitivity analysis and calibrates nothing.
+    With ``budget`` 0 it stops after the sensitivity analysis and calibrates nothing. With
+    ``no_validation`` the second tables of ``validation_suffix`` only make the record longer.
+    When ``stop_file`` appears, the search ends after the run that is going on, and everything
+    after it is done with the best values so far.
     """
     started = time.monotonic()
-    names = list(params or cal.DEFAULT_PARAMETERS)
+    names = list(cal.DEFAULT_PARAMETERS if params is None else params)
+    if not names:
+        raise ValueError("Choose at least one parameter to calibrate.")
+    if no_validation and validation:
+        raise ValueError("Give a validation period or ask for none, not both.")
     obj = cal.Objective(objective)
     auto_lambda = objective.startswith("boxcox")
     if budget:
@@ -323,15 +409,22 @@ def calibrate_basin(
         if not budget:
             raise ValueError("a distributed budget needs a semi-distributed budget first")
         cal.check_budget(method, obj, distributed_budget, len(names), auto_lambda)
+    if stop_file and stop_file.exists():
+        raise ValueError(
+            f"{stop_file} exists already, so the search would stop at once. Remove it."
+        )
     progress = progress or Progress()
     exe = Path(executable or find_executable()).resolve()
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     base = WetSpaConfig.load(config_path)
     cfg, cal_p, val_p = prepare_inputs(base, validation_suffix, output / "inputs", warmup_days)
-    cal_p, val_p = calibration or cal_p, validation or val_p
+    cal_p = calibration or cal_p
+    val_p = None if no_validation else validation or val_p
     if cfg.obs_discharge_file is None:
         raise ValueError("calibration needs obs_discharge_file in the configuration")
+    check_periods(cfg, warmup_days, cal_p, val_p)
+    specs = cal.parameter_specs(names, ranges or {}, cfg.parameters, cfg.dt_hours)
     cfg = cfg.model_copy(update={"maps": [], "quiet": True, "output_dir": output / "runs"})
     cfg.save(output / "wetspa.json")
     log(f"calibration {_period_text(cal_p)}, validation {_period_text(val_p)}")
@@ -353,7 +446,6 @@ def calibrate_basin(
         )
         progress.run_done()
 
-    specs = cal.parameter_specs(names, ranges or {}, cfg.parameters, cfg.dt_hours)
     semi = cfg.model_copy(update={"model": "semi"})
 
     log(f"sensitivity: {trajectories * (len(specs) + 1)} semi-distributed runs ...")
@@ -366,15 +458,21 @@ def calibrate_basin(
     )
     sens = morris(sim, specs, trajectories, levels, cal_p, seed, workers, rank_by)
     (output / "sensitivity.json").write_text(json.dumps(sens.to_dict(), indent=2) + "\n")
+    progress.sensitivity(sens)
     log("sensitivity ranking: " + ", ".join(sens.ranking()))
 
     result = None
+    stopped_early = False
     stages = []
     if budget:
         stage_plan = [("semi", specs, budget)]
         if distributed and distributed_budget > 0:
             stage_plan.append(("distributed", None, distributed_budget))
         for model, stage_specs, stage_budget in stage_plan:
+            if stages and stop_file and stop_file.exists():
+                log("search stopped early, before the distributed runs")
+                stopped_early = True
+                break
             log(
                 f"calibration: {method}, {stage_budget} "
                 f"{'semi-distributed' if model == 'semi' else 'distributed'} runs ..."
@@ -400,13 +498,21 @@ def calibrate_basin(
                 seed=seed,
                 workers=workers,
                 auto_lambda=auto_lambda,
-                on_best=progress.best,
+                watcher=progress,
+                stop=stop_file.exists if stop_file else None,
             )
             stages.append(result.to_dict())
+            if result.stopped_early:
+                log(f"search stopped early, after {result.search_runs} runs")
+                stopped_early = True
+                break
         (output / "calibration.json").write_text(
             json.dumps({"stages": stages}, indent=2, default=str) + "\n"
         )
-        calibrated = cal.calibrated_config(cfg, result)  # type: ignore[arg-type]
+        # With the model of the last stage: the values are fitted to that one.
+        calibrated = cal.calibrated_config(  # type: ignore[arg-type]
+            cfg.model_copy(update={"model": stages[-1]["model"]}), result
+        )
         calibrated.save(output / "calibrated.json")
 
         progress.start("validation", len(models))
@@ -440,6 +546,8 @@ def calibrate_basin(
         "objective": objective,
         "budget": budget,
         "distributed_budget": distributed_budget if distributed else 0,
+        "stopped_early": stopped_early,
+        "search_runs": sum(s["search_runs"] for s in stages),
         "parameter_table": [
             {
                 "name": s.name,

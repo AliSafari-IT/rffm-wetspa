@@ -190,7 +190,7 @@ parameters and the scores. `--warmup-days N` leaves the first N days out of the 
 | `rain_mm` | Catchment rainfall per step |
 | `discharge` | Outlet discharge per step (m³/s): `q_m3s` and its parts `qs_m3s`, `qi_m3s`, `qg_m3s`; with `--include-observed` also `q_obs_m3s` (null where missing) |
 | `balance_mm` | Totals over the whole run: `rain_mm`, `et_mm`, `surface_runoff_mm`, `interflow_mm`, `groundwater_flow_mm` |
-| `metrics` | null without usable observations, else `start`, `end`, `warmup_days` and `scores` (the measures of `rffm-wetspa evaluate`, for the outlet; null where undefined) |
+| `metrics` | null without usable observations, else `start` and `end` (the first and last scored step), `warmup_days` and `scores` (the measures of `rffm-wetspa evaluate`, for the outlet; null where undefined) |
 
 Series have six significant digits. Gauges other than the outlet and maps are not included.
 
@@ -206,28 +206,102 @@ paths, and holds observed discharge only with `--include-observed`.
 | `format`, `schema` | `"rffm-calibration"` and `1`; `schema` changes only when a key is removed or changes meaning |
 | `created`, `generator`, `title` | UTC time, package version, and the title of the run |
 | `settings` | `method`, `objective`, `budget`, `distributed_budget`, `warmup_days`; `budget` 0 means a sensitivity analysis without calibration |
+| `stopped_early`, `search_runs` | Whether the search was ended with `--stop-file`, and how many model runs the search did (null from an older version) |
 | `periods` | `calibration` and `validation`, each `[start, end]`; `validation` is null without one |
 | `parameters` | List of `name`, `lower`, `upper`, `reference`, `calibrated` (null without a calibration) |
 | `runs` | List of `name` (`reference`/`calibrated`), `model` (`semi`/`distributed`) and the scores in `calibration` and `validation`, AM first |
 | `sensitivity` | Morris screening: `method`, `trajectories`, `runs`, `failed_runs`, `rank_by` and `parameters` |
 | `stages` | One per calibration stage, empty without a calibration: `model`, `objective`, `objective_value`, `runs`, and `trace`, a list of `[model runs, best objective value]` |
 | `seconds` | Duration of the whole calibration |
-| `results` | A results bundle (above) of the calibrated run with the model of the last stage; of the semi-distributed reference run without a calibration |
+| `results` | A results bundle (above) of the calibrated run with the model of the last stage; of the semi-distributed reference run without a calibration. Its `metrics` cover the calibration period only; the scores of both periods are in `runs` |
 
 The objective value is minimised: for `nse`, `log_nse`, `kge` and `am` it is 1 minus the
 measure.
 
+## Input check
+
+`rffm-wetspa inspect wetspa.json -o inspection.json` reads the station tables and grids of a
+basin and writes what a modeler should know before a calibration. It never runs the model and
+never changes a file. With `--validation-suffix _2` the validation tables are checked too, as
+one record with the first ones. The file never holds folder names, and holds measured values
+only with `--monthly`. Exit code 0 means that the check was done, also when it found errors.
+
+| Key | Content |
+|---|---|
+| `format`, `schema` | `"rffm-inspection"` and `1`; `schema` changes only when a key is removed or changes meaning |
+| `created`, `generator` | UTC time and package version |
+| `basin` | `name`, `start`, `end`, `steps`, `dt_hours`, `stations` (number per variable), `gridded` (variables given as grids), `measured_flow`, `gauges` (names), `temperature`, `snow`, and `grid`: `rows`, `columns`, `cell_size_m`, `cells`, `subbasins`, `area_km2` |
+| `model` | `semi` or `distributed`, from the configuration |
+| `parameters` | List of `name`, `unit`, `meaning`, `value` (in the configuration), `lower`, `upper`, `log` and `calibrated` (part of the six that are calibrated by default) |
+| `findings` | List, errors first: `severity` (`error` or `warning`), `code`, `message`, `table` (`precipitation`, `evaporation`, `temperature`, `flow` or null for grids), `station` (from 1, or null), `start`, `end` |
+| `fingerprint` | SHA-256 over the contents and names of all input files and the settings. It changes when the data change, not when the folder moves |
+| `monthly` | null without `--monthly`, else `months` (`YYYY-MM`), `precipitation_mm` and `evaporation_mm` (monthly totals, plain mean of the stations) and `flow_m3s` (monthly mean). A month with less than 80 % of its values is null; a variable given as grids is null as a whole |
+
+An error should block a calibration. A warning can be right for the basin, and the modeler
+decides.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `missing_file` | error | A table or a required grid is not there |
+| `unreadable_table`, `unreadable_grid` | error | A line or a grid cannot be read |
+| `dates_missing`, `dates_repeated`, `dates_out_of_order` | error | The dates do not follow each other by one time step |
+| `periods_differ` | error | A table does not have the dates of the rainfall table |
+| `values_missing` | error | Rainfall, evaporation or temperature without a value |
+| `values_negative` | error | Rainfall, evaporation or flow below zero. For flow, -1, -9, -99, -999 and -9999 (also with decimals, such as -99.9) mean "not measured" |
+| `same_series` | error or warning | Two series have the same values in one or more whole years. A warning for stations of the evaporation or the temperature table, which often share one record |
+| `no_measured_flow` | error | No measured flow at the outlet |
+| `flow_gaps` | warning | Measured flow is missing at some time steps |
+| `same_value_repeated` | warning | The same value for many days: 5 for rainfall and 20 for flow (zero not counted), 10 for temperature, 45 for evaporation |
+| `flow_jump` | warning | The yearly mean flow changes by a factor of 1.5 or more and stays there, with at least 3 years on both sides |
+
 ## Progress file
 
-`rffm-wetspa calibrate-basin --progress FILE` replaces this file after every model run, so
-a reader always finds a complete one.
+`rffm-wetspa run --progress FILE` and `rffm-wetspa calibrate-basin --progress FILE` tell
+another program how far they are. The file is always replaced as a whole, so a reader never
+finds half of one.
+
+During `run` it is looked after about once a second:
+
+| Key | Content |
+|---|---|
+| `step` | `reading` (maps and tables), `simulation` (the cells or subbasins) or `writing` (routing is done, the results are written) |
+| `model` | `semi` or `distributed` |
+| `done`, `total` | Percent of the simulation that is finished, and 100; 0 in the other steps |
+| `seconds_left` | Of the simulation, estimated from its speed so far; null while that is not known, and in the other steps |
+
+During `calibrate-basin` it is replaced after every model run:
 
 | Key | Content |
 |---|---|
 | `step` | `reference`, `sensitivity`, `calibration` or `validation` |
-| `model` | `semi` or `distributed`; null in a step that runs both |
-| `done`, `total` | Model runs of this step: finished, and planned. An optimiser can stop before its plan is used up |
+| `model` | `semi` or `distributed`; null in the `reference` and `validation` steps, also with `--semi-only` |
+| `done`, `total` | Model runs of this step: finished, and planned. An optimiser can stop before its plan is used up. After a stop with `--stop-file`, `total` is lowered to the finished runs and those that still follow |
 | `objective_value`, `am` | Best objective value so far, and the AM of that run; null outside the calibration step. With a Box-Cox objective both start again when λ has been estimated |
+| `scores` | One `[objective value, AM]` for each run of the search, in the order in which the runs ended; null for what could not be computed, such as a failed run. The runs around the search, for example those for the statistics, have none |
+| `scores_from` | Only with a Box-Cox objective: how many of the scores were made with the first λ. Their objective values do not compare with the later ones; their AM does |
+| `best_parameters` | The values of the best run so far |
+| `sensitivity` | After the sensitivity analysis: for each parameter its `name` and `am`, the mean change of AM over the whole range (μ*) |
+| `monthly` | Only with `--progress-monthly`: `months`, and the monthly mean flow `observed_m3s` and `simulated_m3s` of the best run so far; null for a month with less than 80 % of its values |
+
+A key is left out until there is something to tell, and the last five stay until the end. All
+of them are about the calibration period only: the validation period is not looked at before
+the search has ended.
+
+## Stop file
+
+`rffm-wetspa calibrate-basin --stop-file FILE` looks for this file before every run of the
+search. When somebody makes it, no new run begins; those going on still end. The best values
+of the runs that were done are then handled as after a full search: statistics, validation
+runs, report and `calibrated.json`. The report says that the search was stopped, and after how
+many runs.
+
+* The content of the file does not matter. It must not exist when the command starts.
+* One run of the search must have succeeded first, so an earlier request waits for that.
+* A request that comes after the end of the search changes nothing.
+* With `--distributed-budget`, the second search does not begin after a request, also when it
+  comes at the very end of the first one.
+* With a Box-Cox objective, a stop before λ is known costs one or two runs more: λ is
+  estimated from the best run, and that run is scored again with it.
 
 ## Exit codes
 

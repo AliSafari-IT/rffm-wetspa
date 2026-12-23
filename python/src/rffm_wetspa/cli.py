@@ -238,6 +238,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("run", help="run the model for a JSON configuration")
     p.add_argument("config", type=Path)
     p.add_argument("--legacy-compat", action="store_true", help="reproduce legacy results")
+    p.add_argument(
+        "--progress", type=Path, metavar="FILE", help="JSON file that tells how far the run is"
+    )
 
     p = sub.add_parser("import-legacy", help="convert a legacy WetSpa project to a JSON config")
     p.add_argument("project", type=Path)
@@ -353,6 +356,21 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-o", "--output", type=Path, default=Path("sensitivity.json"))
 
     p = sub.add_parser(
+        "inspect",
+        help="check the input data of a basin before a calibration; only reads, runs no model",
+    )
+    p.add_argument("config", type=Path)
+    p.add_argument("-o", "--output", type=Path, default=Path("inspection.json"))
+    p.add_argument(
+        "--validation-suffix",
+        metavar="SUFFIX",
+        help="also check the validation tables, e.g. _2 for P_2.txt",
+    )
+    p.add_argument(
+        "--monthly", action="store_true", help="add monthly rainfall, evaporation and flow"
+    )
+
+    p = sub.add_parser(
         "calibrate-basin",
         help="reference, sensitivity, calibration and validation of a basin, with a report",
     )
@@ -366,6 +384,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--warmup-days", type=float, default=365.0)
     p.add_argument("--calibration", metavar="START..END", help="override the period")
     p.add_argument("--validation", metavar="START..END", help="override the period")
+    p.add_argument(
+        "--no-validation", action="store_true", help="also with --validation-suffix: no validation"
+    )
     p.add_argument("--params", default=",".join(cal.DEFAULT_PARAMETERS))
     p.add_argument("--range", action="append", metavar="NAME=LOWER:UPPER")
     p.add_argument("--method", choices=sorted(cal.METHODS), default="dds")
@@ -387,6 +408,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--seed", type=int, default=1)
     p.add_argument(
         "--progress", type=Path, metavar="FILE", help="JSON file, replaced after every model run"
+    )
+    p.add_argument(
+        "--progress-monthly",
+        action="store_true",
+        help="add monthly measured and simulated flow of the best run to that file",
+    )
+    p.add_argument(
+        "--stop-file",
+        type=Path,
+        metavar="FILE",
+        help="when this file appears, end the search and go on with the best values so far",
     )
 
     p = sub.add_parser(
@@ -428,7 +460,9 @@ def main(argv: list[str] | None = None) -> int:
             cfg = WetSpaConfig.load(args.config)
             if args.legacy_compat:
                 cfg = cfg.model_copy(update={"legacy_compat": True})
-            res = run(cfg)
+            from rffm_wetspa.progress import Progress
+
+            res = run(cfg, progress=Progress(args.progress) if args.progress else None)
             print(f"outputs in {res.output_dir} ({res.runtime_seconds:.1f} s)")
             if cfg.obs_discharge_file:
                 print(json.dumps(_evaluate(res.output_dir / "discharge.csv"), indent=2))
@@ -493,6 +527,19 @@ def main(argv: list[str] | None = None) -> int:
             _calibrate(args)
         elif args.cmd == "sensitivity":
             _sensitivity(args)
+        elif args.cmd == "inspect":
+            from rffm_wetspa.bundle import write_bundle
+            from rffm_wetspa.inspection import inspect_basin
+
+            report = inspect_basin(
+                WetSpaConfig.load(args.config), args.validation_suffix, args.monthly
+            )
+            write_bundle(report, args.output)
+            for f in report["findings"]:
+                print(f"{f['severity']}: {f['message']}")
+            errors = sum(f["severity"] == "error" for f in report["findings"])
+            warnings = len(report["findings"]) - errors
+            print(f"wrote {args.output} ({errors} errors, {warnings} warnings)")
         elif args.cmd == "calibrate-basin":
             from rffm_wetspa.progress import Progress
             from rffm_wetspa.workflow import calibrate_basin
@@ -504,6 +551,7 @@ def main(argv: list[str] | None = None) -> int:
                 warmup_days=args.warmup_days,
                 calibration=_period(args.calibration),
                 validation=_period(args.validation),
+                no_validation=args.no_validation,
                 params=[n.strip() for n in args.params.split(",") if n.strip()],
                 ranges=_ranges(args.range),
                 method=args.method,
@@ -516,7 +564,8 @@ def main(argv: list[str] | None = None) -> int:
                 distributed=not args.semi_only,
                 workers=args.workers,
                 seed=args.seed,
-                progress=Progress(args.progress),
+                progress=Progress(args.progress, args.progress_monthly),
+                stop_file=args.stop_file,
             )
         elif args.cmd == "bundle-calibration":
             from rffm_wetspa.bundle import build_calibration_bundle, write_bundle

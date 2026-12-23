@@ -3,6 +3,7 @@
 import json
 import math
 import random
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 import pytest
@@ -25,7 +26,7 @@ from rffm_wetspa.calibration import (
     narrow_ranges,
     parameter_specs,
 )
-from rffm_wetspa.calibration.optimizers import Evaluation
+from rffm_wetspa.calibration.optimizers import STOPPED, Evaluation
 from rffm_wetspa.cli import main
 from rffm_wetspa.synthetic import make_basin
 
@@ -285,3 +286,31 @@ def test_cli_calibrate_compares_methods(tmp_path, wetspa_bin, monkeypatch):
     assert "phi1" in report["results"][0]["error_model"]
     assert "analysis" in report["results"][0] and report["results"][1]["validation"]
     assert (tmp_path / "best.json").exists()
+
+
+@pytest.mark.parametrize("method", ["gml", "dds", "sce", "de", "lhs"])
+@pytest.mark.parametrize("workers", [1, 3])
+def test_every_method_can_be_stopped(method, workers):
+    done = []
+
+    def bowl(u):
+        r = [v - 0.3 for v in u]
+        f = sum(v * v for v in r)
+        done.append(f)
+        return Evaluation(f, r)
+
+    with ThreadPoolExecutor(workers) as pool:
+        result = minimize(
+            bowl, 3, method, 200, [0.9] * 3, 1,
+            map_fn=lambda fn, points: list(pool.map(fn, points)),
+            stop=lambda: len(done) >= 7,
+        )  # fmt: skip
+    assert result.message == STOPPED
+    assert 7 <= len(done) < 7 + workers  # only the runs that were going on
+    assert (result.nfev, result.f) == (len(done), min(done))
+
+
+def test_a_stop_waits_for_the_first_successful_run():
+    values = iter([math.inf, math.inf, 0.5, 0.1])
+    result = minimize(lambda u: Evaluation(next(values)), 2, "dds", 50, stop=lambda: True)
+    assert (result.nfev, result.f, result.message) == (3, 0.5, STOPPED)
