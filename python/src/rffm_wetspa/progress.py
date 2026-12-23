@@ -1,6 +1,6 @@
-"""Progress of a long calibration, as a small JSON file that another program can read (#38).
+"""Progress of a model run or a calibration, as a small JSON file for another program (#38).
 
-The file is replaced after every model run, so its reader always finds a complete one. The
+The file is replaced as a whole, so its reader always finds a complete one. The
 format is described in docs/io-spec.md, "Progress file".
 """
 
@@ -55,6 +55,16 @@ class Progress:
     def run_done(self) -> None:
         with self._lock:
             self._done += 1
+            self._write()
+
+    def reached(
+        self, step: str, model: str, percent: int = 0, seconds_left: float | None = None
+    ) -> None:
+        """How far a single model run is."""
+        with self._lock:
+            self._done, self._total = percent, 100
+            left = None if seconds_left is None else round(seconds_left)
+            self._state = {"step": step, "model": model, "seconds_left": left}
             self._write()
 
     def sensitivity(self, result: SensitivityResult) -> None:

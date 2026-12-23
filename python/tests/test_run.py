@@ -1,10 +1,13 @@
 """End-to-end runs of the compiled model on synthetic catchments."""
 
+import json
 import math
+import time
 
 import pytest
 
-from rffm_wetspa import metrics, read_grid, run
+from rffm_wetspa import metrics, read_grid, run, runner
+from rffm_wetspa.progress import Progress
 from rffm_wetspa.synthetic import make_basin
 
 
@@ -199,3 +202,50 @@ def test_semi_distributed_legacy(tmp_path, wetspa_bin):
     res = run(cfg, executable=wetspa_bin)
     assert res.summary["variant"] == "semi" and res.summary["legacy_compat"]
     assert max(res.discharge["q_m3s"]) > 0
+
+
+def test_progress_follows_the_log_of_the_model(tmp_path, wetspa_bin):
+    """The model names each step, also where the configuration asks it to be quiet."""
+    basin = make_basin(tmp_path, nsteps=30, dt_hours=24)
+    file = tmp_path / "progress.json"
+    res = run(basin.config, executable=wetspa_bin, progress=Progress(file))
+    log = (res.output_dir / "wetspa.log").read_text()
+    assert log.index("time steps: 30") < log.index("cells: 100%") < log.index("writing the results")
+    state = json.loads(file.read_text())
+    assert (state["step"], state["done"], state["total"]) == ("writing", 0, 100)
+
+
+def test_progress_tells_the_step_and_the_time_left(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "WATCH_SECONDS", 0.02)
+    seen = []
+
+    class Recorder(Progress):
+        def _write(self):
+            seen.append(self._state | {"done": self._done})
+
+    model = tmp_path / "model"
+    model.write_text(
+        "#!/bin/sh\nsleep 0.3; echo 'wetspa: cells: 9, time steps: 3'\n"
+        "sleep 0.3; echo 'wetspa: simulating cells: 1%'\n"
+        "sleep 0.3; echo 'wetspa: simulating cells: 50%'\n"
+        "sleep 0.3; echo 'wetspa: writing the results'\nsleep 0.3\n"
+    )
+    model.chmod(0o755)
+    basin = make_basin(tmp_path / "basin", nsteps=30, dt_hours=24)
+    run(basin.config, executable=model, progress=Recorder())
+    assert [(s["step"], s["done"]) for s in seen] == [
+        ("reading", 0), ("simulation", 0), ("simulation", 1), ("simulation", 50), ("writing", 0),
+    ]  # fmt: skip
+    assert [s["seconds_left"] is None for s in seen] == [True, True, True, False, True]
+
+
+@pytest.mark.parametrize("progress", [None, Progress()])
+def test_a_run_that_takes_too_long_is_ended(tmp_path, progress):
+    model = tmp_path / "model"
+    model.write_text("#!/bin/sh\nexec sleep 30\n")
+    model.chmod(0o755)
+    basin = make_basin(tmp_path / "basin", nsteps=30, dt_hours=24)
+    started = time.monotonic()
+    with pytest.raises(runner.WetSpaError, match="timed out"):
+        run(basin.config, executable=model, timeout=0.3, progress=progress)
+    assert time.monotonic() - started < 10

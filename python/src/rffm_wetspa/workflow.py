@@ -462,12 +462,17 @@ def calibrate_basin(
     log("sensitivity ranking: " + ", ".join(sens.ranking()))
 
     result = None
+    stopped_early = False
     stages = []
     if budget:
         stage_plan = [("semi", specs, budget)]
         if distributed and distributed_budget > 0:
             stage_plan.append(("distributed", None, distributed_budget))
         for model, stage_specs, stage_budget in stage_plan:
+            if stages and stop_file and stop_file.exists():
+                log("search stopped early, before the distributed runs")
+                stopped_early = True
+                break
             log(
                 f"calibration: {method}, {stage_budget} "
                 f"{'semi-distributed' if model == 'semi' else 'distributed'} runs ..."
@@ -499,6 +504,7 @@ def calibrate_basin(
             stages.append(result.to_dict())
             if result.stopped_early:
                 log(f"search stopped early, after {result.search_runs} runs")
+                stopped_early = True
                 break
         (output / "calibration.json").write_text(
             json.dumps({"stages": stages}, indent=2, default=str) + "\n"
@@ -540,7 +546,7 @@ def calibrate_basin(
         "objective": objective,
         "budget": budget,
         "distributed_budget": distributed_budget if distributed else 0,
-        "stopped_early": result is not None and result.stopped_early,
+        "stopped_early": stopped_early,
         "search_runs": sum(s["search_runs"] for s in stages),
         "parameter_table": [
             {

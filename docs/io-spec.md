@@ -256,14 +256,26 @@ decides.
 
 ## Progress file
 
-`rffm-wetspa calibrate-basin --progress FILE` replaces this file after every model run, so
-a reader always finds a complete one.
+`rffm-wetspa run --progress FILE` and `rffm-wetspa calibrate-basin --progress FILE` tell
+another program how far they are. The file is always replaced as a whole, so a reader never
+finds half of one.
+
+During `run` it is looked after about once a second:
+
+| Key | Content |
+|---|---|
+| `step` | `reading` (maps and tables), `simulation` (the cells or subbasins) or `writing` (routing is done, the results are written) |
+| `model` | `semi` or `distributed` |
+| `done`, `total` | Percent of the simulation that is finished, and 100; 0 in the other steps |
+| `seconds_left` | Of the simulation, estimated from its speed so far; null while that is not known, and in the other steps |
+
+During `calibrate-basin` it is replaced after every model run:
 
 | Key | Content |
 |---|---|
 | `step` | `reference`, `sensitivity`, `calibration` or `validation` |
 | `model` | `semi` or `distributed`; null in the `reference` and `validation` steps, also with `--semi-only` |
-| `done`, `total` | Model runs of this step: finished, and planned. An optimiser can stop before its plan is used up. After a stop with `--stop-file`, `total` counts the runs that still follow |
+| `done`, `total` | Model runs of this step: finished, and planned. An optimiser can stop before its plan is used up. After a stop with `--stop-file`, `total` is lowered to the finished runs and those that still follow |
 | `objective_value`, `am` | Best objective value so far, and the AM of that run; null outside the calibration step. With a Box-Cox objective both start again when λ has been estimated |
 | `scores` | One `[objective value, AM]` for each run of the search, in the order in which the runs ended; null for what could not be computed, such as a failed run. The runs around the search, for example those for the statistics, have none |
 | `scores_from` | Only with a Box-Cox objective: how many of the scores were made with the first λ. Their objective values do not compare with the later ones; their AM does |
@@ -286,7 +298,8 @@ many runs.
 * The content of the file does not matter. It must not exist when the command starts.
 * One run of the search must have succeeded first, so an earlier request waits for that.
 * A request that comes after the end of the search changes nothing.
-* With `--distributed-budget`, a stopped first search is not followed by the second one.
+* With `--distributed-budget`, the second search does not begin after a request, also when it
+  comes at the very end of the first one.
 * With a Box-Cox objective, a stop before λ is known costs one or two runs more: λ is
   estimated from the best run, and that run is scored again with it.
 
