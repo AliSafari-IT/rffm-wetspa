@@ -257,7 +257,8 @@ def calibrate(
                 budget - r1[2],
                 calibration,
                 seed,
-                map_fn,
+                # After a stop only the best set is scored again, not a group at once.
+                serial_map if r1[3] == STOPPED else map_fn,
                 x0_model,
                 _initial_extras(simulator, specs, obj, calibration, best_vals),
                 options,
@@ -265,7 +266,8 @@ def calibrate(
                 stop,
             )
             trace = r1[4] + [(n + r1[2], f) for n, f in res[4]]
-            res = (res[0], res[1], res[2] + r1[2], res[3], trace)
+            message = STOPPED if r1[3] == STOPPED else res[3]
+            res = (res[0], res[1], res[2] + r1[2], message, trace)
         else:
             extras0 = _initial_extras(simulator, specs, obj, calibration)
             res = _optimise(

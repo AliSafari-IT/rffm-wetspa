@@ -541,3 +541,43 @@ def test_a_stop_after_the_last_run_changes_nothing(tmp_path, wetspa_bin):
     assert stop.exists()
     assert (report["stopped_early"], report["search_runs"]) == (False, 5)
     assert "Stopped early" not in (tmp_path / "out" / "report.md").read_text()
+
+
+def test_a_stop_after_the_first_search_prevents_the_distributed_one(tmp_path, wetspa_bin):
+    config = _split_basin(tmp_path / "basin", 500, 700)
+    stop = tmp_path / "stop"
+    report = calibrate_basin(
+        config,
+        tmp_path / "out",
+        "_2",
+        warmup_days=100,
+        trajectories=2,
+        budget=5,
+        distributed_budget=5,
+        progress=_stop_after(5, stop)(tmp_path / "progress.json"),
+        stop_file=stop,
+    )
+    assert (report["stopped_early"], report["search_runs"]) == (True, 5)
+    stages = json.loads((tmp_path / "out" / "calibration.json").read_text())["stages"]
+    assert [stage["model"] for stage in stages] == ["semi"]
+
+
+def test_box_cox_begins_no_new_group_of_runs_after_a_stop(tmp_path, wetspa_bin):
+    config = _split_basin(tmp_path / "basin", 500, 700)
+    stop = tmp_path / "stop"
+    report = calibrate_basin(
+        config,
+        tmp_path / "out",
+        "_2",
+        warmup_days=100,
+        trajectories=2,
+        distributed=False,
+        method="lhs",
+        objective="boxcox",
+        budget=60,
+        workers=3,
+        progress=_stop_after(4, stop)(tmp_path / "progress.json"),
+        stop_file=stop,
+    )
+    assert report["stopped_early"]
+    assert report["search_runs"] <= 4 + 2 + 1  # those going on, and the best one with its λ

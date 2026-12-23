@@ -11,6 +11,7 @@
 !>   river IUH                                               ->  QS, QI, QG at the outlet
 !>   gauge IUH (river network, travel times to each gauge)   ->  QS, QI, QG at each gauge
 module wetspa_model
+  use, intrinsic :: iso_fortran_env, only: output_unit
   use wetspa_kinds, only: sp, dp, MAX_PATH
   use wetspa_config, only: config_t, MAP_NAMES
   use wetspa_processes, only: cell_params_t, cell_state_t, cell_fluxes_t, nan_memory_t, cell_step, &
@@ -146,6 +147,7 @@ contains
       call simulate_cells()
       call groundwater_and_routing()
     end if
+    call say('writing the results')
     call write_outputs()
 
     call system_clock(count1)
@@ -171,7 +173,9 @@ contains
 
     subroutine say(text)
       character(*), intent(in) :: text
-      if (.not. cfg%quiet) write (*, '(a)') 'wetspa: '//trim(text)
+      if (cfg%quiet) return
+      write (output_unit, '(a)') 'wetspa: '//trim(text)
+      flush (output_unit)    ! a file is written in blocks, and `run --progress` follows it
     end subroutine say
 
     subroutine say_grid(name, g)
@@ -201,13 +205,13 @@ contains
         end if
       end do
 
-      progress_next = 10
+      progress_next = 1
       do c = 1, cells%n
         done = int(100.0_dp*c/cells%n)
         if (done >= progress_next) then
           write (line, '(a,i0,a)') 'simulating cells: ', done, '%'
           call say(line)
-          progress_next = progress_next + 10
+          progress_next = done + 1
         end if
 
         associate (p => cells%par(c))

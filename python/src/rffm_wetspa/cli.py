@@ -213,6 +213,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("run", help="run the model for a JSON configuration")
     p.add_argument("config", type=Path)
     p.add_argument("--legacy-compat", action="store_true", help="reproduce legacy results")
+    p.add_argument(
+        "--progress", type=Path, metavar="FILE", help="JSON file that tells how far the run is"
+    )
 
     p = sub.add_parser("import-legacy", help="convert a legacy WetSpa project to a JSON config")
     p.add_argument("project", type=Path)
@@ -419,7 +422,9 @@ def main(argv: list[str] | None = None) -> int:
             cfg = WetSpaConfig.load(args.config)
             if args.legacy_compat:
                 cfg = cfg.model_copy(update={"legacy_compat": True})
-            res = run(cfg)
+            from rffm_wetspa.progress import Progress
+
+            res = run(cfg, progress=Progress(args.progress) if args.progress else None)
             print(f"outputs in {res.output_dir} ({res.runtime_seconds:.1f} s)")
             if cfg.obs_discharge_file:
                 print(json.dumps(_evaluate(res.output_dir / "discharge.csv"), indent=2))
