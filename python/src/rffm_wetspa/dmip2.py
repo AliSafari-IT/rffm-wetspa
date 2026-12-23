@@ -101,7 +101,7 @@ def basins_in(testbed: Path) -> list[str]:
     return found
 
 
-def write_scenario(folder: Path, basin: str, model: str) -> Path:
+def write_scenario(folder: Path, basin: str, model: str, drainage_exponent: str = "table") -> Path:
     """``scenarios/published[_semi].json``: the basin with the paper's parameters."""
     path = folder / "scenarios" / f"{SCENARIOS[model]}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -109,6 +109,7 @@ def write_scenario(folder: Path, basin: str, model: str) -> Path:
         "extends": "../run/wetspa.json",
         "title": f"DMIP2 {basin}, published parameters, {model}",
         "model": model,
+        "drainage_exponent": drainage_exponent,
         "parameters": PUBLISHED_PARAMETERS[basin],
     }
     path.write_text(json.dumps(data, indent=2) + "\n")
@@ -186,10 +187,12 @@ def run_testbed(
     executable: Path | None = None,
     reuse: bool = False,
     log=print,
+    drainage_exponent: str = "table",
 ) -> dict[str, Any]:
     """Run the basins with the published parameters and score them.
 
     ``reuse`` scores the outputs of an earlier run instead of running again.
+    ``drainage_exponent`` is that of the configuration (docs/io-spec.md).
     """
     testbed = Path(testbed).resolve()
     present = basins_in(testbed)
@@ -197,12 +200,13 @@ def run_testbed(
     if missing := [b for b in names if b not in present]:
         raise FileNotFoundError(f"{testbed} has no basin {', '.join(missing)}")
     result: dict[str, Any] = {"schema": SCHEMA, "model": model, "doi": DOI, "basins": {}}
+    result["drainage_exponent"] = drainage_exponent
     result["periods"] = {
         k: [f"{a:%Y-%m-%d}", f"{b - timedelta(days=1):%Y-%m-%d}"] for k, (a, b) in PERIODS.items()
     }
     daily: dict[str, Any] = {}
     for basin in names:
-        path = write_scenario(testbed / basin, basin, model)
+        path = write_scenario(testbed / basin, basin, model, drainage_exponent)
         cfg = WetSpaConfig.load(path)
         if cfg.dt_hours != 1:
             raise ValueError(f"{basin}: the published parameters are for hourly steps")
@@ -250,6 +254,9 @@ def compare(new: dict[str, Any], baseline: dict[str, Any], tolerance: float) -> 
     """Differences of the simulated scores from a baseline, for the baseline's basins."""
     if new["model"] != baseline["model"]:
         return [f"model: {new['model']!r} vs baseline {baseline['model']!r}"]
+    old = baseline.get("drainage_exponent", "table")
+    if new["drainage_exponent"] != old:
+        return [f"drainage_exponent: {new['drainage_exponent']!r} vs baseline {old!r}"]
     diffs = []
     for basin, b in baseline["basins"].items():
         if basin not in new["basins"]:

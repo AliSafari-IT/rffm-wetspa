@@ -95,6 +95,7 @@ def build_bundle(
                 "variant": config.model,
                 "routing": config.routing,
                 "runoff_scheme": config.runoff_scheme,
+                "drainage_exponent": config.drainage_exponent,
                 "legacy_compat": config.legacy_compat,
             },
             "dt_hours": config.dt_hours,

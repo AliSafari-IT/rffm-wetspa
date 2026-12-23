@@ -80,7 +80,13 @@ def _compare_reference(new: Path, baseline: Path, tolerance: float) -> int:
 def _dmip2(args: argparse.Namespace) -> int:
     from rffm_wetspa import dmip2
 
-    data = dmip2.run_testbed(args.testbed, args.basin, args.model, reuse=args.reuse)
+    data = dmip2.run_testbed(
+        args.testbed,
+        args.basin,
+        args.model,
+        reuse=args.reuse,
+        drainage_exponent=args.drainage_exponent,
+    )
     result = data["result"]
     js, html = dmip2.write_outputs(data, args.output or args.testbed / "report" / args.model)
     print(
@@ -301,6 +307,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("testbed", type=Path, help="folder with <basin>/run/wetspa.json")
     p.add_argument("--basin", action="append", help="only this parent basin (repeatable)")
     p.add_argument("--model", choices=["distributed", "semi"], default="distributed")
+    p.add_argument(
+        "--drainage-exponent",
+        choices=["table", "brooks_corey"],
+        default="table",
+        help="soil drainage: soil-table value (default) or 3 + 2/B of the thesis",
+    )
     p.add_argument("--reuse", action="store_true", help="score the last run, do not run again")
     p.add_argument("-o", "--output", type=Path, help="folder for testbed.json and report.html")
     p.add_argument("--baseline", type=Path, help="compare the scores with this testbed.json")

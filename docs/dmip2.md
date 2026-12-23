@@ -67,10 +67,38 @@ What was checked, with the semi-distributed model (calibration / validation AM):
   of Baron Fork and 85 % of Elk River. The DMIP2 grid still online (`stxt`) has silt loam
   and sandy loam there. A finer soil holds more water and gives more surface runoff.
 * **Interflow.** The thesis (Eq. 3.7) multiplies interflow by root depth over cell width.
-  The legacy code and this model do not, so `ki` may not mean the same in both.
+  The legacy code and this model do not. Adding it nearly removes interflow and lowers the
+  AM at Eldon, so it does not explain the low peaks.
 * **Rainfall.** AORC replaces the DMIP2 radar rainfall, which is no longer online. Its
-  effect has not been tested.
+  effect has not been tested, but in the 12 largest floods at Eldon and at Tahlequah more
+  rain fell than the river carried away, so rainfall is not the main cause.
 
-No single change tested closes the gap. Parameters calibrated on other maps and rainfall
-do not carry over, so these basins need their own calibration before the model can be
-judged against the paper.
+## Soil drainage as in the thesis
+
+The thesis (Eq. 3.6) gives the unsaturated conductivity the exponent 3 + 2/B. This model and
+the legacy code use the pore index p of the soil table as the exponent. The table holds
+1/B: its 12 values equal the regression of Cosby et al. (1984) for b, 3.10 + 0.157 clay% −
+0.003 sand%, within 0.2. So the exponent of the thesis is 3 + 2p. With p, a silty clay loam
+at field capacity still loses 2.9 mm a day; with 3 + 2p it loses 0.05 mm, stays wet, and
+sheds water when it rains.
+
+The option `"drainage_exponent": "brooks_corey"` (io-spec.md) turns this on, and
+`rffm-wetspa dmip2 --drainage-exponent brooks_corey` runs the testbed with it. The default
+is `table`, so existing results do not change. AM with the semi-distributed model,
+calibration / validation, published parameters:
+
+| Basin | Paper | As it is | Drainage only | Soil only | Both |
+|---|---|---|---|---|---|
+| Tahlequah | 0.87 / 0.74 | 0.58 / 0.56 | 0.49 / 0.48 | 0.59 / 0.64 | 0.85 / 0.81 |
+| Siloam Springs | 0.82 / 0.60 | 0.54 / 0.50 | 0.46 / 0.49 | 0.59 / 0.60 | 0.85 / 0.80 |
+| Eldon | 0.70 / 0.69 | 0.47 / 0.45 | 0.39 / 0.45 | 0.48 / 0.56 | 0.74 / 0.79 |
+| Tiff City | 0.63 / 0.54 | 0.32 / 0.35 | 0.25 / 0.24 | 0.28 / 0.31 | 0.60 / 0.69 |
+| Blue | 0.66 / 0.58 | 0.49 / 0.47 | 0.42 / 0.29 | 0.70 / 0.48 | 0.74 / 0.32 |
+
+"Soil" is one class for the whole basin, the main one in the thesis: silty clay loam, or clay
+for Blue River. Both changes together reach the paper's category in 8 of 10 results; the
+option alone, on the soil map still online, makes the scores worse. The distributed model
+gives the same at Eldon: 0.74 / 0.80.
+
+Still open: a real soil map like the one of the thesis, Blue River in validation, 42 to 46 %
+of the flow missing on the Elk River, and low flows, which get worse at Tahlequah.

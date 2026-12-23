@@ -16,6 +16,7 @@ module wetspa_processes
 
   public :: global_params_t, cell_params_t, cell_state_t, cell_fluxes_t, nan_memory_t
   public :: cell_step, interception_capacity, impervious_fraction, impervious_grid
+  public :: brooks_corey_exponent
 
   !> Numerical constants of the legacy model. They were single-precision literals
   !> in the original code; the promoted values are kept on purpose.
@@ -57,7 +58,7 @@ module wetspa_processes
     real(dp) :: wilting = 0.0_dp         !< mm in root zone
     real(dp) :: residual = 0.0_dp        !< mm in root zone
     real(dp) :: conductivity = 0.0_dp    !< mm per time step
-    real(dp) :: pore_index = 0.0_dp      !< Brooks-Corey pore-size distribution index (-)
+    real(dp) :: pore_index = 0.0_dp      !< exponent of the unsaturated conductivity (-)
     real(dp) :: depression = 0.0_dp      !< depression storage capacity (mm)
     real(dp) :: interc_min = 0.0_dp      !< minimum interception capacity (mm)
     real(dp) :: interc_max = 0.0_dp      !< maximum interception capacity (mm)
@@ -102,6 +103,15 @@ module wetspa_processes
   end type nan_memory_t
 
 contains
+
+  !> Exponent 3 + 2/B of the unsaturated conductivity (Safari, 2012, Eq. 3.6) from the
+  !> value p of the WetSpa soil table. p equals the parameter b of Cosby et al. (1984)
+  !> for every texture class, which is 1/B, so the exponent is 3 + 2p.
+  pure elemental function brooks_corey_exponent(p) result(exponent)
+    real(dp), intent(in) :: p
+    real(dp) :: exponent
+    exponent = 3.0_dp + 2.0_dp*p
+  end function brooks_corey_exponent
 
   !> Seasonal interception capacity (mm) for day of year `doy`.
   pure elemental function interception_capacity(interc_min, interc_max, doy) result(cap)

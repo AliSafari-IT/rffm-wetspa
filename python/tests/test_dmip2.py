@@ -75,6 +75,10 @@ def test_testbed_scores_report_and_baseline(tmp_path, capsys):
     entry = result["basins"]["eldo2"]["gauges"]["eldo2"]["calibration"]
     assert entry["simulated"]["pbias"] == pytest.approx(5.0)
     assert entry["published"]["am"] == 0.70
+    other = [*args, "--drainage-exponent", "brooks_corey", "--baseline", str(saved)]
+    assert cli.main(other) == 1
+    assert "drainage_exponent: 'brooks_corey' vs baseline 'table'" in capsys.readouterr().out
+    assert cli.main(args) == 0
     html = (root / "report" / "distributed" / "report.html").read_text()
     assert "__DATA__" not in html and "Baron Fork River at Eldon" in html
 

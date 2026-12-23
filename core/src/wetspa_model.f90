@@ -15,7 +15,7 @@ module wetspa_model
   use wetspa_kinds, only: sp, dp, MAX_PATH
   use wetspa_config, only: config_t, MAP_NAMES
   use wetspa_processes, only: cell_params_t, cell_state_t, cell_fluxes_t, nan_memory_t, cell_step, &
-    impervious_grid
+    impervious_grid, brooks_corey_exponent
   use wetspa_iuh, only: uh_set_t, build_cell_uh, build_river_uh
   use wetspa_semi, only: semi_legacy_t, semi_legacy_state_t, semi_legacy_flux_t, legacy_mean_parameters, &
     legacy_semi_setup, station_weights, subbasin_series, semi_legacy_step, MSP_N
@@ -159,6 +159,7 @@ contains
     write (unit, '(3a)') '  "variant": "', trim(cfg%model), '",'
     write (unit, '(a,i0,5a)') '  "dt_hours": ', cfg%dt, ', "routing": "', trim(cfg%routing), &
       '", "runoff_scheme": "', trim(cfg%runoff_scheme), '",'
+    write (unit, '(3a)') '  "drainage_exponent": "', trim(cfg%drainage_exponent), '",'
     write (unit, '(3a,i0,a)') '  "legacy_compat": ', trim(merge('true ', 'false', cfg%legacy_compat)), &
       ', "nan_replacements": ', memo%count, ','
     call write_network_json(unit)
@@ -687,6 +688,10 @@ contains
     if (.not. allocated(imperv)) allocate (imperv(hdr%nrows, hdr%ncols), source=-1.0_dp)
     allocate (k_imp_cell(hdr%nrows, hdr%ncols))
     call impervious_grid(runoff, dep, cond, imax, imperv, cfg%legacy_compat, k_imp_cell)
+    ! Every cell, also those without a root zone: subbasin means (semi) include them.
+    if (cfg%drainage_exponent == 'brooks_corey') then
+      where (pidx >= 0.0_dp) pidx = brooks_corey_exponent(pidx)
+    end if
     allocate (slope_sub(nsubs), cell_sub(nsubs), kg_sub(nsubs))
     slope_sub = 0.0_dp; cell_sub = 0; slope_tot = 0.0_dp
     do i = 1, hdr%nrows

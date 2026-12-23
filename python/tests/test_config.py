@@ -68,6 +68,14 @@ def test_antecedent_runoff_scheme():
         make(runoff_scheme="antecedent", legacy_compat=True, parameters=Parameters(m7=1, m8=1))
 
 
+def test_drainage_exponent():
+    assert "drainage_exponent = 'table'" in make().to_namelist()
+    cfg = make(drainage_exponent="brooks_corey")
+    assert "drainage_exponent = 'brooks_corey'" in cfg.to_namelist()
+    with pytest.raises(ValidationError, match="legacy_compat"):
+        make(drainage_exponent="brooks_corey", legacy_compat=True)
+
+
 def test_gauges():
     from rffm_wetspa.config import Gauge
 

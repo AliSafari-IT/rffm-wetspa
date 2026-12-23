@@ -26,6 +26,7 @@ program test_wetspa
   call test_iuh_cdf()
   call test_cell_uh_no_cap()
   call test_impervious_order_independent()
+  call test_brooks_corey_exponent()
   call test_river_network()
   call test_gauge_uh_selection()
 
@@ -94,6 +95,12 @@ contains
     gp = global_params_t(ki=2.0_dp, k_run=3.0_dp, p_max=100.0_dp)
     gp%antecedent_runoff = .true.; gp%m7 = m7; gp%m8 = m8; gp%cpe_reset_hours = 24.0_dp
   end function antecedent
+
+  subroutine test_brooks_corey_exponent()
+    ! Silt loam 5.0 and clay 12.1 in the soil table (1/B): exponents 3 + 2/B.
+    call check(all(abs(brooks_corey_exponent([5.0_dp, 12.1_dp]) - [13.0_dp, 27.2_dp]) < 1.0e-12_dp), &
+               'Brooks-Corey exponent is 3 + 2/B')
+  end subroutine test_brooks_corey_exponent
 
   subroutine test_antecedent_below_threshold_is_original()
     type(global_params_t) :: g0, g1

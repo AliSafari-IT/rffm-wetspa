@@ -69,7 +69,7 @@ const label=g=>NAMES[g]||g;
 for(const p in R.periods)opt($("period"),p,`${cap(p)}, ${R.periods[p][0]} to ${R.periods[p][1]}`);
 for(const b of names)opt($("basin"),b,R.basins[b].name);
 $("lead").textContent=`With the published parameters, ${R.targets_met} of ${R.targets} results at the basin outlets reach the quality class of the paper or a better one.`;
-$("how").textContent=`${R.model==="semi"?"Semi-distributed":"Fully distributed"} model, hourly steps, October 1995 to September 2006, first year used as warm-up. Paper: Safari & De Smedt (2014), doi:${R.doi}. Rainfall, terrain and land cover come from public replacements for the original DMIP2 data, so an exact match is not expected.`;
+$("how").textContent=`${R.model==="semi"?"Semi-distributed":"Fully distributed"} model, hourly steps, October 1995 to September 2006, first year used as warm-up. Paper: Safari & De Smedt (2014), doi:${R.doi}. Rainfall, terrain and land cover come from public replacements for the original DMIP2 data, so an exact match is not expected.${R.drainage_exponent==="brooks_corey"?" Soil drainage follows the thesis (Eq. 3.6).":""}`;
 function years(){const s=$("year"),old=s.value;s.replaceChildren();opt(s,"all","Whole period");
  const [a,b]=R.periods[$("period").value].map(x=>+x.slice(0,4));for(let y=a;y<b;y++)opt(s,y,`Oct ${y} to Sep ${y+1}`);
  if([...s.options].some(o=>o.value===old))s.value=old}

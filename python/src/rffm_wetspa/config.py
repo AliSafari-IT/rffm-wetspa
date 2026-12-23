@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 MapVariable = Literal["runoff", "interflow", "recharge", "moisture", "evapotranspiration"]
 Routing = Literal["outlet", "river"]
 RunoffScheme = Literal["original", "antecedent"]
+DrainageExponent = Literal["table", "brooks_corey"]
 Model = Literal["distributed", "semi"]
 
 
@@ -179,6 +180,7 @@ class WetSpaConfig(BaseModel):
     )
     routing: Routing = "river"
     runoff_scheme: RunoffScheme = "original"
+    drainage_exponent: DrainageExponent = "table"
     legacy_compat: bool = False
     quiet: bool = False
     write_uh: bool = False
@@ -222,6 +224,12 @@ class WetSpaConfig(BaseModel):
             raise ValueError("gauge names must be unique")
         if self.gauges and self.routing != "river":
             raise ValueError("gauges need routing 'river' (runoff is then kept per subbasin)")
+        return self
+
+    @model_validator(mode="after")
+    def _drainage_exponent(self) -> WetSpaConfig:
+        if self.drainage_exponent == "brooks_corey" and self.legacy_compat:
+            raise ValueError("drainage_exponent 'brooks_corey' cannot be used with legacy_compat")
         return self
 
     @model_validator(mode="after")
@@ -280,6 +288,7 @@ class WetSpaConfig(BaseModel):
             f"  model = {s(self.model)}",
             f"  routing = {s(self.routing)}",
             f"  runoff_scheme = {s(self.runoff_scheme)}",
+            f"  drainage_exponent = {s(self.drainage_exponent)}",
             f"  legacy_compat = {'.true.' if self.legacy_compat else '.false.'}",
             f"  quiet = {'.true.' if self.quiet else '.false.'}",
             f"  write_uh = {'.true.' if self.write_uh else '.false.'}",
