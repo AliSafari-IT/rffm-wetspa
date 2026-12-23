@@ -255,6 +255,36 @@ decides.
 | `same_value_repeated` | warning | The same value for many days: 5 for rainfall and 20 for flow (zero not counted), 10 for temperature, 45 for evaporation |
 | `flow_jump` | warning | The yearly mean flow changes by a factor of 1.5 or more and stays there, with at least 3 years on both sides |
 
+## List of basins
+
+`rffm-wetspa list-basins FOLDER -o basins.json` finds the settings files in a folder, so that a
+person can choose a basin instead of typing its path. It reads only the settings files, never
+the tables or the maps, and changes nothing.
+
+A JSON file is a settings file when it has `grid_dir` and `precip_file`, or when it has
+`extends`. Other JSON files are left out.
+
+| Key | Content |
+|---|---|
+| `format`, `schema` | `"rffm-basins"` and `1`; `schema` changes only when a key is removed or changes meaning |
+| `created`, `generator` | UTC time and package version |
+| `settings` | List, the basins first: see below |
+| `truncated` | True when a limit left files out |
+
+Each of the `settings`:
+
+| Key | Content |
+|---|---|
+| `path` | Of the settings file, relative to the folder, with forward slashes |
+| `title` | From the settings file, or null |
+| `kind` | `basin`; `scenario`: it has `extends`; `calibrated`: a `calibrated.json` that `calibrate-basin` wrote |
+| `basin` | For a scenario and a calibrated one: the `path` of the basin with the same `grid_dir`, or null when that is not in the list |
+| `second_tables` | The endings that `--validation-suffix` accepts, such as `_2`: every table of the basin has a second file with this ending. Empty for calibrated ones |
+| `problem` | Why the file cannot be used, in one sentence, else null |
+
+Limits: 5 folders deep, 5000 folders, 200 settings files of at most 1 MB, and the 20 newest
+calibrations in each folder `calibrations`. Hidden folders and links are not followed.
+
 ## Progress file
 
 `rffm-wetspa run --progress FILE` and `rffm-wetspa calibrate-basin --progress FILE` tell
