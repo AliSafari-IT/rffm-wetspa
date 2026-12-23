@@ -383,6 +383,13 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     p = sub.add_parser(
+        "list-basins",
+        help="find the settings files of the basins in a folder; only reads",
+    )
+    p.add_argument("folder", type=Path)
+    p.add_argument("-o", "--output", type=Path, default=Path("basins.json"))
+
+    p = sub.add_parser(
         "calibrate-basin",
         help="reference, sensitivity, calibration and validation of a basin, with a report",
     )
@@ -552,6 +559,15 @@ def main(argv: list[str] | None = None) -> int:
             errors = sum(f["severity"] == "error" for f in report["findings"])
             warnings = len(report["findings"]) - errors
             print(f"wrote {args.output} ({errors} errors, {warnings} warnings)")
+        elif args.cmd == "list-basins":
+            from rffm_wetspa.bundle import write_bundle
+            from rffm_wetspa.listing import list_basins
+
+            report = list_basins(args.folder)
+            write_bundle(report, args.output)
+            for s in report["settings"]:
+                print(f"{s['kind']}: {s['path']}" + (f" ({s['problem']})" if s["problem"] else ""))
+            print(f"wrote {args.output} ({len(report['settings'])} settings files)")
         elif args.cmd == "calibrate-basin":
             from rffm_wetspa.progress import Progress
             from rffm_wetspa.workflow import calibrate_basin
@@ -588,7 +604,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"wrote {args.output} ({size:.0f} KiB, {observed} observed discharge)")
         elif args.cmd == "pestpp":
             _pestpp(args)
-    except (WetSpaError, FileNotFoundError, ValueError, ImportError) as exc:
+    except (WetSpaError, FileNotFoundError, NotADirectoryError, ValueError, ImportError) as exc:
         print(f"rffm-wetspa: error: {exc}", file=sys.stderr)
         return 2
     return 0
