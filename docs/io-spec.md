@@ -162,7 +162,7 @@ Radar, reanalysis, NWP or interpolated fields can replace the stations, per vari
 | `balance.csv` | `time, rain_mm, interception_mm, soil_moisture_mm, infiltration_mm, et_mm, percolation_mm, surface_runoff_mm, interflow_mm, groundwater_flow_mm, total_runoff_mm, groundwater_storage_mm[, temp_c]`: catchment averages per step (storages are states) |
 | `maps/<variable>_<n>.asc` | Requested maps, numbered per variable in configuration order |
 | `gauges.csv` | With gauges: `time`, then per gauge `<name>_qs_m3s, <name>_qi_m3s, <name>_qg_m3s, <name>_q_m3s[, <name>_q_obs_m3s]` |
-| `run.json` | Model version, variant (`distributed`/`semi`, the `model` key), grid cells, subbasins, steps, routing, runoff scheme, mode, NaN replacements, runtime; with gauges also `downstream_subbasin` (receiving subbasin per subbasin, 0 = leaves the catchment) and `gauges` (name, subbasin, upstream subbasins, area in km²) |
+| `run.json` | Model version, variant (`distributed`/`semi`, the `model` key), grid cells, subbasins, steps, routing, runoff scheme, mode, NaN replacements, `flow_possible` (false when far more water left the catchment than fell as rain, so the parameters do not fit), runtime; with gauges also `downstream_subbasin` (receiving subbasin per subbasin, 0 = leaves the catchment) and `gauges` (name, subbasin, upstream subbasins, area in km²) |
 | `uh_cell.txt`, `uh_river.txt` | Unit hydrographs (`write_uh`) |
 | `config.nml`, `wetspa.log` | Exact configuration used and the console log (Python runner) |
 
@@ -253,6 +253,7 @@ decides.
 | `no_measured_flow` | error | No measured flow at the outlet |
 | `flow_gaps` | warning | Measured flow is missing at some time steps |
 | `same_value_repeated` | warning | The same value for many days: 5 for rainfall and 20 for flow (zero not counted), 10 for temperature, 45 for evaporation |
+| `parameter_out_of_range` | warning | Parameters in the settings have a value outside their usual range (docs/parameterization.md) |
 | `flow_jump` | warning | The yearly mean flow changes by a factor of 1.5 or more and stays there, with at least 3 years on both sides |
 
 ## List of basins
@@ -312,9 +313,10 @@ During `calibrate-basin` it is replaced after every model run:
 | `scores_from` | Only with a Box-Cox objective: how many of the scores were made with the first λ. Their objective values do not compare with the later ones; their AM does |
 | `best_parameters` | The values of the best run so far |
 | `sensitivity` | After the sensitivity analysis: for each parameter its `name` and `am`, the mean change of AM over the whole range (μ*) |
+| `warnings` | Texts for the user: values or ranges outside the usual range, and trial runs that gave impossible flow or stopped, with their parameter values. Also during `run` |
 | `monthly` | Only with `--progress-monthly`: `months`, and the monthly mean flow `observed_m3s` and `simulated_m3s` of the best run so far; null for a month with less than 80 % of its values |
 
-A key is left out until there is something to tell, and the last five stay until the end. All
+A key is left out until there is something to tell, and the last six stay until the end. All
 of them are about the calibration period only: the validation period is not looked at before
 the search has ended.
 
@@ -334,7 +336,25 @@ many runs.
 * With a Box-Cox objective, a stop before λ is known costs one or two runs more: λ is
   estimated from the best run, and that run is scored again with it.
 
+## Failure file
+
+Another program that starts `rffm-wetspa` can set the environment variable
+`RFFM_FAILURE_FILE` to the path of a file. When the command stops with an error, it writes
+there why, in words for a person who does not know the program:
+
+| Key | Content |
+|---|---|
+| `what` | What went wrong |
+| `todo` | What the user can do about it |
+| `known` | false when the program did not foresee this problem |
+
+There is no file after a success, after a wrong command line, or when the operating system
+ended `rffm-wetspa` itself. The texts are in `rffm_wetspa.failures`.
+
 ## Exit codes
 
 `0` success, `1` usage error, `2` invalid input or run error (message on stderr,
 prefixed `wetspa: error:`).
+
+`rffm-wetspa` itself: `0` success, `2` a problem that it can explain or a wrong command line
+(prefixed `rffm-wetspa: error:`), `1` a mistake in the program, after a Python traceback.

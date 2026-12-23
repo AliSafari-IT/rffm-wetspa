@@ -27,9 +27,14 @@ from rffm_wetspa.calibration.optimizers import (
 )
 from rffm_wetspa.calibration.parameters import ParameterSpec
 from rffm_wetspa.config import WetSpaConfig
-from rffm_wetspa.runner import WetSpaError, run
+from rffm_wetspa.runner import IMPOSSIBLE_FLOW, ImpossibleFlow, WetSpaError, run
 
 Period = tuple[datetime, datetime]
+
+#: What makes one trial useless, but not the whole calibration: the model stopped, or its
+#: flows cannot be scored. Extreme values can give flows whose squares are too large for a
+#: number (OverflowError).
+TRIAL_FAILURES = (WetSpaError, ValueError, ArithmeticError)
 
 
 @dataclass(frozen=True)
@@ -78,6 +83,7 @@ class WetSpaSimulator:
         keep_runs: bool = False,
         timeout: float | None = None,
         on_run: Callable[[], None] | None = None,
+        on_trial: Callable[[dict[str, float], Exception | None], None] | None = None,
     ) -> None:
         if target == "outlet" and config.obs_discharge_file is None:
             raise ValueError("calibrating at the outlet needs obs_discharge_file")
@@ -89,6 +95,7 @@ class WetSpaSimulator:
         self.workdir.mkdir(parents=True, exist_ok=True)
         self.executable, self.keep_runs, self.timeout = executable, keep_runs, timeout
         self.on_run = on_run  # called after every model run, also a failed one
+        self.on_trial = on_trial  # called with the values and why the run failed, or None
         self._count = 0
         self._lock = threading.Lock()
         self.runs = 0
@@ -99,18 +106,26 @@ class WetSpaSimulator:
             out = self.workdir / f"run{self._count:05d}"
         params = self.config.parameters.model_copy(update=values)
         cfg = self.config.model_copy(update={"parameters": params, "output_dir": out})
+        problem: Exception | None = None
         try:
             res = run(cfg, executable=self.executable, timeout=self.timeout)
+            if not res.possible:
+                raise ImpossibleFlow(IMPOSSIBLE_FLOW)
             if self.target == "outlet":
                 ts = res.discharge
                 return ts.times, ts["q_m3s"], ts["q_obs_m3s"]
             g = res.gauges[self.target]
             return g.times, g["q_m3s"], g["q_obs_m3s"]
+        except (WetSpaError, ValueError) as exc:
+            problem = exc
+            raise
         finally:
             with self._lock:
                 self.runs += 1
             if not self.keep_runs:
                 shutil.rmtree(out, ignore_errors=True)
+            if self.on_trial:
+                self.on_trial(values, problem)
             if self.on_run:
                 self.on_run()
 
@@ -128,7 +143,7 @@ def _window(times: Sequence[datetime], period: Period | None, *series: Sequence)
 def _scores(sim: list[float], obs: list[float]) -> dict:
     try:
         return metrics.summary(sim, obs)
-    except ValueError as exc:
+    except (ValueError, ArithmeticError) as exc:
         return {"error": str(exc)}
 
 
@@ -317,7 +332,7 @@ def calibrate(
                     t, s, o = simulator({k: v[k] for k in p_names})
                     sc, oc = _window(t, calibration, s, o)
                     return obj.residuals(sc, oc, [v[k] for k in obj.extra_names])
-                except (WetSpaError, ValueError):
+                except TRIAL_FAILURES:
                     return None
 
             r_best = obj.residuals(s_c, o_c, list(extras.values()))
@@ -396,14 +411,14 @@ def check_budget(
 def _am(sim: list[float], obs: list[float]) -> float:
     try:
         return metrics.aggregated_measure(sim, obs)
-    except (ValueError, ZeroDivisionError):
+    except (ValueError, ArithmeticError):
         return math.nan
 
 
 def _dw(r: list[float]) -> float:
     try:
         return metrics.durbin_watson(r)
-    except ValueError:
+    except (ValueError, ArithmeticError):
         return math.nan
 
 
@@ -433,7 +448,7 @@ def _initial_extras(
             for a, b in zip(s_c, o_c, strict=True)
         ]
         phi = fit_ar(eta, p, d) if p else []
-    except (WetSpaError, ValueError):
+    except TRIAL_FAILURES:
         phi = [0.0] * p
     lo, hi = obj.extras_bounds
     return [min(max(v, lo), hi) for v in phi] + [0.0] * q
@@ -474,15 +489,15 @@ def _optimise(
         try:
             times, sim, obs = simulator(values)
             t_c, s_c, o_c = _window(times, calibration, times, sim, obs)
-        except (WetSpaError, ValueError):
+            extras = vals[n_model:]
+            f = obj.value(s_c, o_c, extras)
+            r = None
+            if obj.least_squares and math.isfinite(f):
+                r = obj.residuals(s_c, o_c, extras)
+        except TRIAL_FAILURES:
             tell(SearchRun(math.inf, math.nan, values))
             return Evaluation(math.inf)
-        extras = vals[n_model:]
-        f = obj.value(s_c, o_c, extras)
         tell(SearchRun(f, _am(s_c, o_c), values, t_c, s_c, o_c))
-        r = None
-        if obj.least_squares and math.isfinite(f):
-            r = obj.residuals(s_c, o_c, extras)
         return Evaluation(f, r)
 
     x0 = x0_model + [s.to_unit(v) for s, v in zip(_extra_specs(obj), extras0, strict=True)]

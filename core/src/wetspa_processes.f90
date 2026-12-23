@@ -277,6 +277,10 @@ contains
       else
         ! Note: intensity uses gross rain, as in the legacy model.
         cp_exp = gp%k_run - (gp%k_run - 1.0_dp)*rain/gp%p_max
+        ! Safari (2012), Eq. 3.3: alpha = max[1, m1 + (1 - m1) P/m2]. Without the max, a step
+        ! with gross rain above p_max and net rain below it had an exponent below 1, even
+        ! below 0, and dry soil then gave far more runoff than rain.
+        if (.not. legacy) cp_exp = max(1.0_dp, cp_exp)
       end if
       if (cp%runoff_co > FULL_RUNOFF_COEFF .or. cp%porosity <= 0.0_dp) then
         v_run = 1.0_dp   ! impervious, or no soil store (water bodies, rock)

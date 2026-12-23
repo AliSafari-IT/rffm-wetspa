@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from rffm_wetspa.calibration.linalg import jtj, jtr, solve
+from rffm_wetspa.runner import WetSpaError
 
 Point = list[float]
 
@@ -395,5 +396,8 @@ def minimize(
     except SearchStopped:
         message = STOPPED
     if tr.best_x is None:
-        raise RuntimeError("no successful model evaluation")
+        raise WetSpaError(
+            f"none of the {tr.nfev} model runs of the search gave a flow that can be compared with "
+            "the measured flow. Choose narrower parameter ranges, or look at the input data"
+        )
     return OptimizationResult(tr.best_x, tr.best.f, tr.nfev, tr.trace, message)

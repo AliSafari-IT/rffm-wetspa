@@ -30,7 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from rffm_wetspa import metrics
-from rffm_wetspa.calibration.calibrate import Period, Simulator, _window
+from rffm_wetspa.calibration.calibrate import TRIAL_FAILURES, Period, Simulator, _window
 from rffm_wetspa.calibration.parameters import ParameterSpec
 from rffm_wetspa.runner import WetSpaError
 
@@ -152,7 +152,8 @@ def morris(
     """Morris screening of `specs`; costs ``trajectories_count × (len(specs) + 1)`` runs.
 
     A run that fails (the model stops with an error, or a measure cannot be computed)
-    drops the elementary effects that need it; their number per parameter is reported.
+    drops the elementary effects that need it; their number per parameter is reported. When
+    no run works, this raises :class:`WetSpaError` with the reason of the first one.
     """
     if rank_by not in MEASURES:
         raise ValueError(f"rank_by must be one of {', '.join(MEASURES)}")
@@ -161,13 +162,16 @@ def morris(
     trajs = trajectories(n, trajectories_count, levels, seed)
     delta = levels / (2 * (levels - 1))
 
+    failures: list[Exception] = []
+
     def evaluate(u: list[float]) -> dict[str, float] | None:
         values = {s.name: s.from_unit(v) for s, v in zip(specs, u, strict=True)}
         try:
             times, sim, obs = simulator(values)
             s, o = _window(times, period, sim, obs)
             scores = metrics.summary(s, o)
-        except (WetSpaError, ValueError, ZeroDivisionError):
+        except TRIAL_FAILURES as exc:
+            failures.append(exc)
             return None
         return {m: float(scores[m]) for m in MEASURES}
 
@@ -177,6 +181,14 @@ def morris(
             scores = list(ex.map(evaluate, points))
     else:
         scores = [evaluate(p) for p in points]
+
+    if len(failures) == len(points):
+        first = failures[0]
+        raise WetSpaError(
+            f"none of the {len(points)} model runs of the sensitivity analysis worked. "
+            f"The first one: {first}",
+            getattr(first, "code", None),
+        ) from first
 
     effects: dict[str, dict[str, list[float]]] = {s.name: {m: [] for m in MEASURES} for s in specs}
     k = 0

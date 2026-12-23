@@ -10,6 +10,7 @@ program test_wetspa
 
   call test_interception_capacity()
   call test_water_balance_closes()
+  call test_runoff_never_exceeds_net_rain()
   call test_no_percolation_below_field_capacity()
   call test_drainage_stops_at_field_capacity()
   call test_saturation_excess()
@@ -88,6 +89,30 @@ contains
     end do
     call check(err_max < 1.0e-9_dp, 'cell water balance closes')
   end subroutine test_water_balance_closes
+
+  !> Gross rain just above p_max, net rain below it, on dry soil.
+  subroutine test_runoff_never_exceeds_net_rain()
+    type(global_params_t) :: gp
+    type(cell_params_t) :: p
+    type(cell_state_t) :: st
+    type(cell_fluxes_t) :: fx
+    type(nan_memory_t) :: memo
+    real(dp) :: ratio, lowest
+    integer :: i, j
+    ratio = 0.0_dp; lowest = huge(1.0_dp)
+    p = loam(); p%depression = 0.0_dp
+    do i = 1, 25
+      gp = global_params_t(ki=2.0_dp, k_run=real(i, dp), p_max=10.0_dp)
+      do j = 1, 60
+        st = cell_state_t(soil_moisture=p%residual + 0.01_dp)
+        call cell_step(gp, p, 24.0_dp, 179, 8.0_dp + 0.1_dp*j, 0.0_dp, 10.0_dp, st, fx, .false., memo)
+        if (fx%net_rain > 0.0_dp) ratio = max(ratio, fx%surface_runoff/fx%net_rain)
+        lowest = min(lowest, st%soil_moisture)
+      end do
+    end do
+    call check(ratio <= 1.0_dp, 'surface runoff never exceeds net rain')
+    call check(lowest >= 0.0_dp, 'soil moisture stays positive on a rain day above p_max')
+  end subroutine test_runoff_never_exceeds_net_rain
 
   function antecedent(m7, m8) result(gp)
     real(dp), intent(in) :: m7, m8

@@ -5,17 +5,20 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import traceback
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from rffm_wetspa import calibration as cal
 from rffm_wetspa import metrics
 from rffm_wetspa import parameters as global_parameters
+from rffm_wetspa.alerts import values_outside
 from rffm_wetspa.calibration.sensitivity import MEASURES
 from rffm_wetspa.config import WetSpaConfig
+from rffm_wetspa.failures import EXPECTED, explain, tell
 from rffm_wetspa.legacy import import_project
 from rffm_wetspa.results import read_timeseries, split_gauges
-from rffm_wetspa.runner import WetSpaError, run
+from rffm_wetspa.runner import IMPOSSIBLE_FLOW, WetSpaError, run
 from rffm_wetspa.synthetic import make_basin, make_basin_folder
 
 
@@ -481,7 +484,14 @@ def main(argv: list[str] | None = None) -> int:
                 cfg = cfg.model_copy(update={"legacy_compat": True})
             from rffm_wetspa.progress import Progress
 
-            res = run(cfg, progress=Progress(args.progress) if args.progress else None)
+            progress = Progress(args.progress) if args.progress else None
+            res = run(cfg, progress=progress)
+            impossible = None if res.possible else f"With these values {IMPOSSIBLE_FLOW}."
+            for about, text in (("values", values_outside(cfg)), ("flow", impossible)):
+                if text:
+                    print(f"warning: {text}")
+                    if progress:
+                        progress.warn(about, text)
             print(f"outputs in {res.output_dir} ({res.runtime_seconds:.1f} s)")
             if cfg.obs_discharge_file:
                 print(json.dumps(_evaluate(res.output_dir / "discharge.csv"), indent=2))
@@ -604,9 +614,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"wrote {args.output} ({size:.0f} KiB, {observed} observed discharge)")
         elif args.cmd == "pestpp":
             _pestpp(args)
-    except (WetSpaError, FileNotFoundError, NotADirectoryError, ValueError, ImportError) as exc:
-        print(f"rffm-wetspa: error: {exc}", file=sys.stderr)
-        return 2
+    except Exception as exc:
+        known = isinstance(exc, (WetSpaError, *EXPECTED))
+        if not known:
+            traceback.print_exc()
+        failure = explain(exc)
+        tell(failure)
+        print(f"rffm-wetspa: error: {exc if known else failure.what}", file=sys.stderr)
+        return 2 if known else 1
     return 0
 
 
