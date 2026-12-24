@@ -1,7 +1,7 @@
 """Gridded forcing files: ESRI band-sequential, ``<name>.bsq`` with ``<name>.hdr``.
 
 The model core reads them itself (``core/src/wetspa_gridded.f90``); this module writes
-small ones and joins two periods, without numpy. Format: docs/io-spec.md, Gridded
+small ones and joins two periods, without numpy. Format (WetSpa docs): io-spec.md, Gridded
 forcing.
 """
 

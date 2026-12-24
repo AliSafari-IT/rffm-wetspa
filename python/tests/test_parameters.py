@@ -14,11 +14,8 @@ from rffm_wetspa.parameters import (
     GLOBAL_PARAMETERS,
     NO_SOURCE,
     a_priori,
-    markdown_table,
     short,
 )
-
-DOCS = Path(__file__).resolve().parents[2] / "docs"
 
 
 def test_registry_covers_the_parameters_model():
@@ -98,11 +95,6 @@ def test_calibrated_parameters_are_the_thesis_six():
     assert specs["kg"].upper == 0.01 and specs["kg"].log and specs["ki"].upper == 25.0
     chosen = parameter_specs(["ki"], {"ki": (2.0, 30.0)}, dt_hours=1)[0]
     assert (chosen.lower, chosen.upper) == (2.0, 30.0)  # the user's own range wins
-
-
-def test_docs_tables_match_the_registry():
-    text = (DOCS / "parameterization.md").read_text()
-    assert markdown_table(24) in text and markdown_table(1) in text
 
 
 def test_cli_parameters(capsys):

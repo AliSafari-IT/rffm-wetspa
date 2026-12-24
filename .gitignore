@@ -126,5 +126,5 @@ coverage.xml
 output/
 rffm-output/
 
-# Reference papers and thesis are kept locally and cited by DOI in docs/
-docs/*.pdf
+# The documentation, papers and thesis are kept in a private repository
+/docs/

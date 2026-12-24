@@ -3,7 +3,7 @@
 ``build_bundle`` reads the outputs of an earlier ``rffm-wetspa run``; it never runs the
 model. The file is meant to leave the machine, so it holds no local paths, and observed
 discharge only when asked for. Goodness-of-fit scores are included either way. The format
-is described in docs/io-spec.md, "Results bundle". ``build_calibration_bundle`` does the
+is described in WetSpa docs: io-spec.md, "Results bundle". ``build_calibration_bundle`` does the
 same for the output folder of ``rffm-wetspa calibrate-basin`` (#38).
 """
 

@@ -1,7 +1,7 @@
 """Progress of a model run or a calibration, as a small JSON file for another program (#38).
 
 The file is replaced as a whole, so its reader always finds a complete one. The
-format is described in docs/io-spec.md, "Progress file".
+format is described in WetSpa docs: io-spec.md, "Progress file".
 """
 
 from __future__ import annotations

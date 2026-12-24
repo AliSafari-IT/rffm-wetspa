@@ -16,8 +16,7 @@ models. It has three parts:
 | [`legacy/`](legacy) | The original WetSpa code and data, kept unchanged for reference |
 
 The new core reproduces the original fully distributed model exactly when
-`legacy_compat` is on. By default it also fixes defects found in the original code
-(see [docs/legacy-review.md](docs/legacy-review.md)).
+`legacy_compat` is on. By default it also fixes defects found in the original code.
 
 ## Project roadmap
 
@@ -52,9 +51,6 @@ order*.
   adjusted on the board before work on them starts.
 * Model changes (stages 3 and 5) must keep the legacy regression green and are judged on
   the test basins with the stage-5 criteria before they become defaults.
-
-The scientific background of stages 3–5 is in
-[docs/science-roadmap.md](docs/science-roadmap.md).
 
 ## Quick start
 
@@ -111,17 +107,14 @@ docker build -t rffm-wetspa . && docker run --rm -v "$PWD/demo:/data" rffm-wetsp
 
 ## Documentation
 
-* [docs/architecture.md](docs/architecture.md): processes, code layout, data flow, how to extend the model.
-* [docs/io-spec.md](docs/io-spec.md): configuration, input grids and tables, outputs (the contract with the platform).
-* [docs/legacy-review.md](docs/legacy-review.md): review of the original code and the defects found.
-* [docs/parameterization.md](docs/parameterization.md): distributed lookup tables, global parameters (a-priori values, ranges, which are calibrated) and the basin and scenario configuration layout.
-* [docs/reference-runs.md](docs/reference-runs.md): one command per test basin that runs the model, records inputs, configuration and model version, scores the fit, and compares it with a regression baseline.
-* [docs/dmip2.md](docs/dmip2.md): the DMIP2 testbed: the model with the published WetSpa parameters against the 2014 paper, with a report page.
-* [docs/benchmarks.md](docs/benchmarks.md): run time and fit on a full-size test basin.
-* [docs/calibration.md](docs/calibration.md): automatic calibration of the semi- or fully distributed model: PEST-style GML, DDS, SCE-UA, differential evolution and Latin hypercube, the Box-Cox + ARIMA objective, and comparing methods; Morris sensitivity analysis and the one-command `calibrate-basin` workflow (reference, sensitivity, calibration, validation report) with `tools/calibrate_project1.sh`.
-* [docs/science-roadmap.md](docs/science-roadmap.md): plan for calibration, high-flow and baseflow improvements and DMIP2 validation, from the WetSpa DMIP2 studies.
-* [docs/references/](docs/references/README.md): papers behind the model and its calibration, with summaries.
-* [python/README.md](python/README.md): the Python API.
+This README covers installation and basic use; `rffm-wetspa --help` and
+`rffm-wetspa <command> --help` describe the commands. [python/README.md](python/README.md)
+introduces the Python package, and [testbasins/dmip2](testbasins/dmip2/README.md) the
+public test basins.
+
+The detailed technical and scientific documentation is kept in a private repository until
+the first peer-reviewed publication about this work, so that it can be cited. Code comments
+that say "WetSpa docs" refer to it. For questions, please open an issue.
 
 ## Development
 
