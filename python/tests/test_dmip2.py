@@ -54,6 +54,13 @@ def test_score_period_needs_enough_observations():
     assert dmip2.score_period(ts, datetime(2010, 1, 1), datetime(2011, 1, 1)) is None
 
 
+@pytest.mark.parametrize("column", ["q_m3s", "q_obs_m3s"])
+def test_score_period_without_variation_has_no_scores(column):
+    ts = series(datetime(1996, 10, 1), 10)
+    ts[column][:] = [0.1] * 240
+    assert dmip2.score_period(ts, datetime(1996, 10, 1), datetime(1996, 10, 11)) is None
+
+
 def test_daily_means_skip_days_with_few_observations():
     ts = series(datetime(1996, 9, 30), 3, obs=lambda i: 2.0)
     for i in range(48, 48 + 7):

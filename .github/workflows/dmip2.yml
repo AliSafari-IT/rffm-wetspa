@@ -1,7 +1,7 @@
 name: DMIP2 testbed
 
-# Weekly regression on a real basin: Baron Fork at Eldon (DMIP2), 11 years of hourly steps
-# with the published WetSpa parameters, compared with the stored scores. See
+# Weekly regression on the five DMIP2 parent basins, 11 years of hourly steps with the
+# published WetSpa parameters, compared with the stored scores. See
 # testbasins/dmip2/README.md.
 
 on:
@@ -18,13 +18,14 @@ permissions:
   contents: read
 
 jobs:
-  eldon:
-    name: Baron Fork at Eldon (${{ matrix.model }})
+  basin:
+    name: ${{ matrix.basin }} (${{ matrix.model }})
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
+        basin: [talo2, sloa4, eldo2, tifm7, bluo2]
         model: [semi, distributed]
     steps:
       - uses: actions/checkout@v4
@@ -42,13 +43,16 @@ jobs:
           RFFM_WETSPA_BIN: ${{ github.workspace }}/build/wetspa
         run: |
           mkdir -p /tmp/testbed
-          tar -xJf testbasins/dmip2/eldo2.tar.xz -C /tmp/testbed
+          tar -xJf testbasins/dmip2/${{ matrix.basin }}.tar.xz -C /tmp/testbed
           rffm-wetspa dmip2 /tmp/testbed --model ${{ matrix.model }} -o report \
-            --baseline testbasins/dmip2/baseline-${{ matrix.model }}.json --tolerance 1e-4
+            --baseline testbasins/dmip2/baseline-${{ matrix.basin }}-${{ matrix.model }}.json --tolerance 1e-4
+      - name: Print the scores (the new baseline after a deliberate model change)
+        if: always()
+        run: cat report/testbed.json
       - name: Keep the report page
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: dmip2-report-${{ matrix.model }}
+          name: dmip2-report-${{ matrix.basin }}-${{ matrix.model }}
           path: report/
           if-no-files-found: ignore

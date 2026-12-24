@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "model": "distributed",
+  "doi": "10.2166/hydro.2013.216",
+  "basins": {
+    "bluo2": {
+      "name": "Blue River at Blue",
+      "parameters": {
+        "k_run": 11.32,
+        "p_max": 190.8,
+        "k_ep": 0.764,
+        "g_max": 113.0,
+        "ki": 13.36,
+        "kg": 0.00034
+      },
+      "gauges": {
+        "bluo2": {
+          "calibration": {
+            "simulated": {
+              "am": 0.5232116838973405,
+              "nse": 0.3871931205317185,
+              "nse_high": 0.3893306295412291,
+              "log_nse": 0.5875417033260457,
+              "rmod": 0.24657111311347818,
+              "pbias": -6.412918195317534,
+              "category": "poor",
+              "coverage": 0.9331735889243876
+            },
+            "published": {
+              "am": 0.66,
+              "category": "good"
+            }
+          },
+          "validation": {
+            "simulated": {
+              "am": 0.4888971983251848,
+              "nse": 0.31913288028160447,
+              "nse_high": 0.30321260860455257,
+              "log_nse": 0.5235900059235095,
+              "rmod": 0.2818454336731905,
+              "pbias": 13.428671897924081,
+              "category": "poor",
+              "coverage": 0.9250798539812913
+            },
+            "published": {
+              "am": 0.58,
+              "category": "good"
+            }
+          }
+        },
+        "connr": {
+          "calibration": {
+            "simulated": null,
+            "published": null
+          },
+          "validation": {
+            "simulated": {
+              "am": 0.34823718429296796,
+              "nse": 0.04154234614605723,
+              "nse_high": 0.041102702972847016,
+              "log_nse": -3.902004006144412,
+              "rmod": 0.12330970351451437,
+              "pbias": -12.014049678166774,
+              "category": "very poor",
+              "coverage": 0.7345710700433493
+            },
+            "published": {
+              "am": 0.52,
+              "category": "poor"
+            }
+          }
+        }
+      }
+    }
+  },
+  "drainage_exponent": "table",
+  "periods": {
+    "calibration": [
+      "1996-10-01",
+      "2002-09-30"
+    ],
+    "validation": [
+      "2002-10-01",
+      "2006-09-30"
+    ]
+  },
+  "targets_met": 0,
+  "targets": 2
+}

@@ -117,16 +117,28 @@ def write_scenario(folder: Path, basin: str, model: str, drainage_exponent: str 
 
 
 def score_period(series: TimeSeries, start: datetime, end: datetime) -> dict[str, Any] | None:
-    """Scores over [start, end), or None when too few hours have observations."""
+    """Scores over [start, end), or None when they cannot be computed.
+
+    That is when too few hours have observations, or when the observed or the simulated
+    flow is constant over them: the correlation, and so AM, is then undefined.
+    """
     idx = [i for i, t in enumerate(series.times) if start <= t < end]
+    sim = [series["q_m3s"][i] for i in idx]
     obs = [series["q_obs_m3s"][i] for i in idx]
+    pairs = [
+        (a, b)
+        for a, b in zip(sim, obs, strict=True)
+        if not math.isnan(a) and not math.isnan(b) and b >= 0
+    ]
     valid = sum(1 for v in obs if not math.isnan(v) and v >= 0)
     if not idx or valid < 2:
         return None
     coverage = valid / len(idx)
     if coverage < MIN_COVERAGE:
         return None
-    s = metrics.summary([series["q_m3s"][i] for i in idx], obs)
+    if any(len(set(flows)) < 2 for flows in zip(*pairs, strict=True)):
+        return None
+    s = metrics.summary(sim, obs)
     return {**{k: s[k] for k in SCORES}, "category": s["am_category"], "coverage": coverage}
 
 
