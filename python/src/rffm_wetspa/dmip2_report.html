@@ -89,9 +89,9 @@ function drawAM(){const box=$("am"),p=$("period").value,g=R.basins[$("basin").va
   if(a&&b)el(s,"line",{x1:x(a.am),x2:x(b.am),y1:y,y2:y,stroke:"var(--line)","stroke-width":2});
   if(b)el(s,"circle",{cx:x(b.am),cy:y,r:6,fill:"var(--ref)",stroke:"var(--surface)","stroke-width":2});
   if(a)el(s,"circle",{cx:x(a.am),cy:y,r:6,fill:"var(--sim)",stroke:"var(--surface)","stroke-width":2});
-  if(!a)el(s,"text",{x:L+6,y:y+4},b?"":"too few observations");
+  if(!a)el(s,"text",{x:L+6,y:y+4},b?"":"not scored");
   const h=el(s,"rect",{x:0,y:T+i*row-3,width:W,height:row,fill:"transparent"});
-  h.addEventListener("pointermove",()=>{t.replaceChildren();line(t,"var(--sim)",a?f(a.am):"–",a?"this model, "+a.category:"this model: too few observations");line(t,"var(--ref)",b?f(b.am):"–",b?"paper, "+b.category:"paper: not given");place(t,box,x(Math.max(a?a.am:0,b?b.am:0)),y)});
+  h.addEventListener("pointermove",()=>{t.replaceChildren();line(t,"var(--sim)",a?f(a.am):"–",a?"this model, "+a.category:"this model: not scored");line(t,"var(--ref)",b?f(b.am):"–",b?"paper, "+b.category:"paper: not given");place(t,box,x(Math.max(a?a.am:0,b?b.am:0)),y)});
   h.addEventListener("pointerleave",()=>t.hidden=true)})}
 const DAY=864e5,iso=ms=>new Date(ms).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
 let cursor=null;
@@ -119,7 +119,7 @@ function drawHydro(){const box=$("hydro"),bn=$("basin").value,d=D[bn],p=R.period
  s.addEventListener("pointerleave",hide);s.addEventListener("blur",hide);
  s.addEventListener("keydown",e=>{const k={ArrowLeft:-1,ArrowRight:1}[e.key];if(k){e.preventDefault();show((cursor??i0)+k)}})}
 function table(){const bn=$("basin").value,p=$("period").value,g=R.basins[bn].gauges;$("rows").replaceChildren(...Object.keys(g).map(k=>{const r=document.createElement("tr"),a=g[k][p].simulated,b=g[k][p].published;if(k===bn)r.className="parent";
- for(const v of [label(k),f(a?.am),f(b?.am),a?a.category:"too few observations",b?b.category:"–",f(a?.nse),pct(a?.pbias),a?f(a.coverage*100,0)+" %":"–"])r.insertCell().textContent=v;return r}));
+ for(const v of [label(k),f(a?.am),f(b?.am),a?a.category:"not scored",b?b.category:"–",f(a?.nse),pct(a?.pbias),a?f(a.coverage*100,0)+" %":"–"])r.insertCell().textContent=v;return r}));
  const P=R.basins[bn].parameters,S=[["Surface runoff exponent (m1)",P.k_run],["Rainfall intensity scale (m2)",P.p_max+" mm/h"],["Evaporation correction (m3)",P.k_ep],["Max. groundwater storage (m4)",P.g_max+" mm"],["Interflow factor (m5)",P.ki],["Groundwater recession (m6)",P.kg+" per hour"]];
  $("setup").replaceChildren(...S.map(([k,v])=>{const d=document.createElement("div"),a=document.createElement("dt"),b=document.createElement("dd");a.textContent=k;b.textContent=v;d.append(a,b);return d}))}
 const draw=()=>{drawAM();drawHydro();table()};

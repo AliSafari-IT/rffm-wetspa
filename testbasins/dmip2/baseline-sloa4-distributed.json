@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "model": "distributed",
+  "doi": "10.2166/hydro.2013.216",
+  "basins": {
+    "sloa4": {
+      "name": "Illinois River at Siloam Springs",
+      "parameters": {
+        "k_run": 5.22,
+        "p_max": 79.8,
+        "k_ep": 0.943,
+        "g_max": 300.0,
+        "ki": 5.66,
+        "kg": 0.00139
+      },
+      "gauges": {
+        "sloa4": {
+          "calibration": {
+            "simulated": {
+              "am": 0.5193054449782266,
+              "nse": 0.3971251957635632,
+              "nse_high": 0.33956982302316974,
+              "log_nse": 0.42835360853332194,
+              "rmod": 0.3203166820536257,
+              "pbias": 15.952554288250898,
+              "category": "poor",
+              "coverage": 0.9850905218317358
+            },
+            "published": {
+              "am": 0.82,
+              "category": "very good"
+            }
+          },
+          "validation": {
+            "simulated": {
+              "am": 0.4599171896138344,
+              "nse": 0.3665639290063253,
+              "nse_high": 0.32908745666094763,
+              "log_nse": -0.04322060889787216,
+              "rmod": 0.365360422117108,
+              "pbias": 35.21727822819301,
+              "category": "poor",
+              "coverage": 0.9923283139402236
+            },
+            "published": {
+              "am": 0.6,
+              "category": "good"
+            }
+          }
+        },
+        "savoy": {
+          "calibration": {
+            "simulated": {
+              "am": 0.3849880081386814,
+              "nse": 0.20290567170475904,
+              "nse_high": 0.1182737064158843,
+              "log_nse": 0.37245823959413915,
+              "rmod": 0.18920502088939625,
+              "pbias": 23.714666817811114,
+              "category": "very poor",
+              "coverage": 0.9754107713372889
+            },
+            "published": {
+              "am": 0.78,
+              "category": "very good"
+            }
+          },
+          "validation": {
+            "simulated": {
+              "am": 0.29785012208115597,
+              "nse": 0.19568338970659127,
+              "nse_high": 0.15523896888081756,
+              "log_nse": 0.17919457408746764,
+              "rmod": 0.18911364676493864,
+              "pbias": 49.12466702280619,
+              "category": "very poor",
+              "coverage": 0.9862537075062743
+            },
+            "published": {
+              "am": 0.54,
+              "category": "poor"
+            }
+          }
+        },
+        "elmsp": {
+          "calibration": {
+            "simulated": {
+              "am": 0.49681446869794427,
+              "nse": 0.31484144895096067,
+              "nse_high": 0.2052215385633669,
+              "log_nse": 0.4656490649589635,
+              "rmod": 0.26089961901870656,
+              "pbias": 8.529766187583466,
+              "category": "poor",
+              "coverage": 0.9613000152137532
+            },
+            "published": {
+              "am": 0.68,
+              "category": "good"
+            }
+          },
+          "validation": {
+            "simulated": {
+              "am": 0.48330303696028526,
+              "nse": 0.24904615199092606,
+              "nse_high": 0.12383250636322463,
+              "log_nse": -0.16684008188951838,
+              "rmod": 0.2331688668312705,
+              "pbias": -3.2305907941340894,
+              "category": "poor",
+              "coverage": 0.9594170659365732
+            },
+            "published": {
+              "am": 0.4,
+              "category": "very poor"
+            }
+          }
+        },
+        "caves": {
+          "calibration": {
+            "simulated": null,
+            "published": {
+              "am": 0.67,
+              "category": "good"
+            }
+          },
+          "validation": {
+            "simulated": null,
+            "published": {
+              "am": 0.29,
+              "category": "very poor"
+            }
+          }
+        }
+      }
+    }
+  },
+  "drainage_exponent": "table",
+  "periods": {
+    "calibration": [
+      "1996-10-01",
+      "2002-09-30"
+    ],
+    "validation": [
+      "2002-10-01",
+      "2006-09-30"
+    ]
+  },
+  "targets_met": 0,
+  "targets": 2
+}

@@ -47,7 +47,7 @@ pull request and say why in its description.
 |---|---|---|---|
 | synthetic | Generated: `rffm-wetspa synthetic DIR --basin` (nested, 3 subbasins, 730 daily steps; scenarios `semi` and `dry`) | `rffm-wetspa reference DIR --all-scenarios --warmup-days 180` | [`python/tests/data/reference_synthetic.json`](../python/tests/data/reference_synthetic.json), checked in CI on every push |
 | project1 | Private, outside the repositories (`testbasins/project1/`) | `rffm-wetspa import-legacy path/to/project1 -o testbasins/project1/run/wetspa.json --output-dir output`, then `rffm-wetspa reference testbasins/project1 --warmup-days 365` | Kept with the basin data, never committed |
-| DMIP2 Oklahoma | Five basins from rffm-data-pipeline; Eldon also in [`testbasins/dmip2`](../testbasins/dmip2/README.md) (#10) | `rffm-wetspa dmip2 path/to/testbed` ([dmip2.md](dmip2.md)) | `testbasins/dmip2/baseline-*.json`, checked weekly in CI |
+| DMIP2 Oklahoma | Five basins from rffm-data-pipeline, in [`testbasins/dmip2`](../testbasins/dmip2/README.md) (#10) | `rffm-wetspa dmip2 path/to/testbed` ([dmip2.md](dmip2.md)) | `testbasins/dmip2/baseline-<basin>-<model>.json`, checked weekly in CI |
 
 project1's legacy parameter set does not fit the observed discharge
 ([benchmarks.md](benchmarks.md)); its reference run documents that starting point, and

@@ -25,10 +25,11 @@ rffm-wetspa dmip2 path/to/testbed --model semi     # semi-distributed, under a m
 Open `path/to/testbed/report/<model>/report.html` in a browser: AM per gauge next to the
 paper, the hydrograph of any year, all scores and the parameters used. `testbed.json` has
 the same scores for programs. `--basin talo2` runs one basin, `--reuse` scores the last
-run again. A gauge needs observations in at least half of a period's hours to be scored.
+run again. A gauge needs observations in at least half of a period's hours to be scored, and
+an observed and a simulated flow that are not constant.
 
-One basin (Eldon) is in [testbasins/dmip2](../testbasins/dmip2/README.md) and runs every
-week in CI against stored scores.
+The five basins are in [testbasins/dmip2](../testbasins/dmip2/README.md), ready to run, and
+run every week in CI against stored scores.
 
 ## Results, December 2026
 
@@ -72,6 +73,25 @@ What was checked, with the semi-distributed model (calibration / validation AM):
 * **Rainfall.** AORC replaces the DMIP2 radar rainfall, which is no longer online. Its
   effect has not been tested, but in the 12 largest floods at Eldon and at Tahlequah more
   rain fell than the river carried away, so rainfall is not the main cause.
+
+## One parameter set for all basins
+
+Safari & De Smedt (2015, J. Hydrol. Eng., Table 3) give another least-squares set for
+Tahlequah: `k_run` 7.946, `p_max` 23.69, `k_ep` 1.0284, `g_max` 300, `ki` 6.39, `kg` 0.00305.
+Run on all five basins, as a transferred set outside Tahlequah, it gives (AM and volume
+error, default drainage; from pull request #42):
+
+| Basin | Semi, calibration | Semi, validation | Distributed, calibration | Distributed, validation |
+|---|---|---|---|---|
+| Tahlequah | 0.72, +2 % | 0.73, +8 % | 0.69, +8 % | 0.69, +17 % |
+| Siloam Springs | 0.60, +2 % | 0.56, +16 % | 0.58, +10 % | 0.52, +29 % |
+| Eldon | 0.55, +4 % | 0.54, +20 % | 0.55, +5 % | 0.53, +21 % |
+| Tiff City | 0.70, -6 % | 0.71, -2 % | 0.71, -3 % | 0.71, +1 % |
+| Blue | 0.40, -21 % | 0.41, -15 % | 0.44, -18 % | 0.46, -7 % |
+
+At Tahlequah that paper has 0.877 in calibration and 0.737 in validation. The set does better
+than the 2014 parameters everywhere except on the Blue River. Peaks stay too low here too:
+334 m³/s at Tahlequah where 985 m³/s was observed (semi-distributed, calibration).
 
 ## Soil drainage as in the thesis
 
