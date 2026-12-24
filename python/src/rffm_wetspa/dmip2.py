@@ -81,9 +81,6 @@ PUBLISHED_AM: dict[str, dict[str, tuple[float | None, float | None]]] = {
     "bluo2": {"bluo2": (0.66, 0.58), "connr": (None, 0.52)},
 }
 
-#: Categories the paper gives that its rounded AM does not (0.70 is "good" by the limits).
-PUBLISHED_CATEGORY = {("eldo2", "eldo2", "calibration"): "very good"}
-
 SCENARIOS = {"distributed": "published", "semi": "published_semi"}
 #: Share of the period's hours a gauge needs with observations to be scored.
 MIN_COVERAGE = 0.5
@@ -135,8 +132,7 @@ def published(parent: str, gauge: str, period: str) -> dict[str, Any] | None:
     am = pair[list(PERIODS).index(period)] if pair else None
     if am is None:
         return None
-    category = PUBLISHED_CATEGORY.get((parent, gauge, period), metrics.am_category(am))
-    return {"am": am, "category": category}
+    return {"am": am, "category": metrics.am_category(am)}
 
 
 def evaluate(basin: str, gauges: dict[str, TimeSeries]) -> dict[str, Any]:
