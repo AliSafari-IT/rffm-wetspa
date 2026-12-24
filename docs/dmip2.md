@@ -120,5 +120,40 @@ for Blue River. Both changes together reach the paper's category in 8 of 10 resu
 option alone, on the soil map still online, makes the scores worse. The distributed model
 gives the same at Eldon: 0.74 / 0.80.
 
-Still open: a real soil map like the one of the thesis, Blue River in validation, 42 to 46 %
-of the flow missing on the Elk River, and low flows, which get worse at Tahlequah.
+## Real soil maps
+
+Tested on 2026-12-24 with the semi-distributed model, published parameters and 100 m cells.
+Sand and clay are averaged over 0 to 100 cm, close to the root depths of the model, before
+the USDA class is taken. AM, calibration / validation; bold where the target is met:
+
+| Basin | Paper | STATSGO (`stxt`), `table` | SSURGO, `table` | SSURGO, `brooks_corey` | SoilGrids, `table` | SoilGrids, `brooks_corey` |
+|---|---|---|---|---|---|---|
+| Tahlequah | 0.87 / 0.74 | 0.58 / 0.56 | 0.57 / 0.55 | 0.56 / 0.57 | 0.57 / 0.60 | 0.78 / **0.84** |
+| Siloam Springs | 0.82 / 0.60 | 0.54 / 0.50 | 0.53 / 0.50 | 0.54 / **0.59** | 0.55 / 0.54 | **0.73** / **0.76** |
+| Eldon | 0.70 / 0.69 | 0.47 / 0.45 | 0.46 / 0.44 | 0.43 / 0.53 | 0.49 / **0.57** | **0.76** / **0.76** |
+| Tiff City | 0.63 / 0.54 | 0.32 / 0.35 | 0.30 / 0.32 | 0.32 / 0.34 | 0.29 / 0.30 | 0.52 / **0.59** |
+| Blue | 0.66 / 0.58 | 0.49 / 0.47 | 0.46 / 0.46 | 0.54 / 0.35 | 0.40 / 0.39 | **0.62** / 0.31 |
+| Target met | | 0 of 10 | 0 of 10 | 1 of 10 | 1 of 10 | 7 of 10 |
+
+* **SSURGO** is the detailed USDA survey (`rffm-maps dmip2 ssurgo` in rffm-data-pipeline).
+  It has silty clay loam on 13 % of the Tahlequah basin, 8 % of Eldon and 42 % of Tiff City,
+  far less than the thesis (79, 64 and 85 %). Texture of the top 30 cm, of 30 to 100 cm, of the
+  main soil component only, and the newer STATSGO2 polygons reach the target in 0, 4, 2 and 2 of
+  10 results with `brooks_corey`.
+* **SoilGrids** 2.0, a global 250 m prediction (files.isric.org), has silty clay loam on 72 %
+  of Tahlequah and 85 % of Tiff City, close to the thesis, and clay loam on 64 % of Eldon. It has
+  no data in towns (5 to 8 % of the Illinois basins), filled from the nearest cell.
+* **Calibrated at Eldon** on SSURGO (six parameters, `dds` on AM, two seeds of 101 runs each),
+  the two exponents are equally good: AM 0.64 / 0.64 and 0.64 / 0.61 with `brooks_corey`,
+  0.65 / 0.62 and 0.65 / 0.58 with `table`.
+* **Distributed** at Eldon on SSURGO: 0.54 / 0.62 with `brooks_corey`, 0.50 / 0.51 with
+  `table`. The other basins were not run.
+
+**Decision: the default stays `table`.** The exponent of the thesis is the standard one of
+Brooks and Corey, but it only gives the published scores on a soil map that is mostly silty clay
+loam or clay loam, which the field survey does not show. On the STATSGO map of the testbed it
+lowers the mean AM from 0.47 to 0.40. SSURGO is the better map for new work; the stored test
+basins keep STATSGO, so their baselines do not change.
+
+Still open: which soil map the thesis used, and for what depth, Blue River in validation, 42 to
+46 % of the flow missing on the Elk River, and low flows, which get worse at Tahlequah.
