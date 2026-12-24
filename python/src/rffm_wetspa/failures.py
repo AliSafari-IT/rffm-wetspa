@@ -2,7 +2,7 @@
 
 Another program that starts a command names a file in ``RFFM_FAILURE_FILE``. When the
 command stops with an error, it writes there what went wrong and what the user can do. The
-format is described in docs/io-spec.md, "Failure file".
+format is described in WetSpa docs: io-spec.md, "Failure file".
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """Reference runs of a test basin, and their comparison with a baseline (issue #19).
 
-A basin folder follows docs/parameterization.md: ``run/wetspa.json`` (written by
+A basin folder (WetSpa docs: parameterization.md) has ``run/wetspa.json`` (written by
 ``rffm-maps package``) and ``scenarios/<name>.json`` extending it. One command runs the
 base configuration and any scenarios, and writes ``reference.json`` next to each run's
 outputs with:

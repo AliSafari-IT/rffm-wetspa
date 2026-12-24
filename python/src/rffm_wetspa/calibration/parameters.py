@@ -67,7 +67,7 @@ def default_ranges(dt_hours: int = 24) -> dict[str, ParameterSpec]:
     }
 
 
-#: Ranges for a daily step (docs/parameterization.md). In the thesis (Safari, 2012, ch. 4)
+#: Ranges for a daily step (WetSpa docs: parameterization.md). In the thesis (Safari, 2012, ch. 4)
 #: the six adjusted parameters are m1..m6: m1 = k_run, m2 = p_max, m3 = k_ep, m4 = g_max,
 #: m5 = ki and m6 = kg.
 DEFAULT_RANGES: dict[str, ParameterSpec] = default_ranges(24)

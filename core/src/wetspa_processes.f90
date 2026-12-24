@@ -95,7 +95,7 @@ module wetspa_processes
 
   !> Values the legacy model carried over from the previous cell or time step
   !> through shared variables. Used only in legacy-compatible mode, to reproduce
-  !> the original results exactly (see docs/legacy-review.md).
+  !> the original results exactly (see WetSpa docs: legacy-review.md).
   type :: nan_memory_t
     real(dp) :: percolation = 0.0_dp  !< last percolation value: replaced a NaN percolation
     real(dp) :: snowmelt = 0.0_dp     !< last snowmelt: re-applied when T > T0 and no snow is left

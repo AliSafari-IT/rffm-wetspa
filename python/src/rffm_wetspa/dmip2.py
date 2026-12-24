@@ -5,7 +5,7 @@ interior gauges, run with the parameters Safari & De Smedt (2014, J. Hydroinform
 doi:10.2166/hydro.2013.216) calibrated for the original WetSpa (their Table 4), and
 scored over the paper's periods against its Tables 7 and 8. Nothing is calibrated here.
 
-A testbed folder holds one basin folder per parent basin (docs/parameterization.md),
+A testbed folder holds one basin folder per parent basin (WetSpa docs: parameterization.md),
 ``<testbed>/<basin>/run/wetspa.json``, made by ``rffm-maps dmip2 project`` and
 ``rffm-maps package`` of rffm-data-pipeline. :func:`run_testbed` writes the scenarios
 ``published`` (distributed) and ``published_semi``, runs them, and writes ``testbed.json``
@@ -200,7 +200,7 @@ def run_testbed(
     """Run the basins with the published parameters and score them.
 
     ``reuse`` scores the outputs of an earlier run instead of running again.
-    ``drainage_exponent`` is that of the configuration (docs/io-spec.md).
+    ``drainage_exponent`` is that of the configuration (WetSpa docs: io-spec.md).
     """
     testbed = Path(testbed).resolve()
     present = basins_in(testbed)

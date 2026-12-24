@@ -1,6 +1,6 @@
 !> Run configuration, read from a Fortran namelist file.
 !>
-!> Example (see docs/io-spec.md for every option):
+!> Example (every option: WetSpa docs, io-spec.md):
 !>
 !>   &run
 !>     grid_dir = 'grids', precip_file = 'P.txt', pet_file = 'PET.txt',
@@ -68,11 +68,11 @@ module wetspa_config
     !>                forcing and a subbasin IUH (semi-distributed WetSpa, #3)
     character(len=16) :: model = 'distributed'
     !> 'original'  : runoff coefficient C*(SM/porosity)**alpha
-    !> 'antecedent': high-flow scheme with parameters m7, m8 (docs/science-roadmap.md, package 6)
+    !> 'antecedent': high-flow scheme with parameters m7, m8 (WetSpa docs: science-roadmap.md, package 6)
     character(len=16) :: runoff_scheme = 'original'
     !> Exponent of the unsaturated conductivity Ks*((SM-res)/(porosity-res))**exponent:
     !> 'table'       : the value p of the poreindex grid, as the legacy model
-    !> 'brooks_corey': 3 + 2/B with p = 1/B, thesis Eq. 3.6 (docs/dmip2.md)
+    !> 'brooks_corey': 3 + 2/B with p = 1/B, thesis Eq. 3.6 (WetSpa docs: dmip2.md)
     character(len=16) :: drainage_exponent = 'table'
     logical :: legacy_compat = .false.
     logical :: quiet = .false.

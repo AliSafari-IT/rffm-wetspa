@@ -235,7 +235,7 @@ def make_basin(
 def make_basin_folder(
     root: str | Path, nsteps: int = 730, dt_hours: int = 24, seed: int = 7
 ) -> Path:
-    """A synthetic basin in the layout of docs/parameterization.md, for reference runs.
+    """A synthetic basin in the standard layout (parameterization.md), for reference runs.
 
     ``run/`` holds the grids, tables and ``wetspa.json`` with relative paths, as
     ``rffm-maps package`` writes them, and ``scenarios/`` two scenarios that extend it:

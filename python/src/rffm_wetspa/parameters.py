@@ -1,6 +1,6 @@
 """The global WetSpa parameters: meaning, a-priori values and feasible ranges.
 
-This is the single source for the global parameters (docs/parameterization.md):
+This is the single source for the global parameters (WetSpa docs: parameterization.md):
 
 * the **a-priori value** is used where no calibration exists (ungauged basins, first
   runs) and is the default of :class:`rffm_wetspa.config.Parameters`;
@@ -154,7 +154,7 @@ def short(value: float) -> str:
 
 
 def markdown_table(dt_hours: int = DAY) -> str:
-    """The parameter table of docs/parameterization.md for ``dt_hours``."""
+    """The parameter table for ``dt_hours``."""
 
     def num(v: float | None) -> str:
         return "–" if v is None else short(v)

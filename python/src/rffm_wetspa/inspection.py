@@ -3,7 +3,7 @@
 ``inspect_basin`` reads the configuration's station tables and grids. It never runs the
 model and never changes a file. The result is meant to leave the machine, so it holds no
 folder names, and measured values only as monthly values and only when asked for. The
-format is described in docs/io-spec.md, "Input check".
+format is described in WetSpa docs: io-spec.md, "Input check".
 """
 
 from __future__ import annotations

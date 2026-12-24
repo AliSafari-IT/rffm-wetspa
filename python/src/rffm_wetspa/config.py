@@ -20,7 +20,7 @@ class Parameters(BaseModel):
     """Global WetSpa parameters (calibrated per catchment).
 
     The defaults are the a-priori values for a daily step from
-    :mod:`rffm_wetspa.parameters` (docs/parameterization.md); for another step use
+    :mod:`rffm_wetspa.parameters` (WetSpa docs: parameterization.md); for another step use
     ``Parameters(**parameters.a_priori(dt_hours))``.
     """
 
