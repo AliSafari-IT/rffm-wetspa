@@ -46,9 +46,18 @@ def nse(sim: Sequence[float], obs: Sequence[float]) -> float:
     return _nse(*_pairs(sim, obs))
 
 
-def log_nse(sim: Sequence[float], obs: Sequence[float], eps: float = 1e-6) -> float:
-    """NSE of log-transformed flows (emphasises low flows)."""
+def log_nse(sim: Sequence[float], obs: Sequence[float], eps: float | None = None) -> float:
+    """NSL: NSE of log-transformed flows (emphasises low flows).
+
+    ``eps`` is added to every flow so that zeros have a logarithm. The default is 1/100 of
+    the mean observed flow (Pushpalatha et al., 2012, J. Hydrol.): with a much smaller
+    value a few zero flows decide the score.
+    """
     s, o = _pairs(sim, obs)
+    if eps is None:
+        eps = _mean(o) / 100.0
+        if eps == 0:
+            raise ValueError("observed series is constant: efficiency undefined")
     return _nse([math.log(max(a, 0.0) + eps) for a in s], [math.log(b + eps) for b in o])
 
 
@@ -120,13 +129,14 @@ def aggregated_measure(sim: Sequence[float], obs: Sequence[float]) -> float:
     return (modified_correlation(s, o) + _nse(s, o) + 1.0 - abs(model_bias(s, o))) / 3.0
 
 
+#: Lower limits, each part of its category: an AM of 0.70 is "very good".
 AM_CATEGORIES = ((0.85, "excellent"), (0.70, "very good"), (0.55, "good"), (0.40, "poor"))
 
 
 def am_category(am: float) -> str:
     """Goodness-of-fit category of an aggregated measure value."""
     for lower, name in AM_CATEGORIES:
-        if am > lower:
+        if am >= lower:
             return name
     return "very poor"
 
