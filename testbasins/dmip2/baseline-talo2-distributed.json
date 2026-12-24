@@ -1,0 +1,321 @@
+{
+  "schema": 1,
+  "model": "distributed",
+  "doi": "10.2166/hydro.2013.216",
+  "basins": {
+    "talo2": {
+      "name": "Illinois River at Tahlequah",
+      "parameters": {
+        "k_run": 6.33,
+        "p_max": 144.3,
+        "k_ep": 0.942,
+        "g_max": 300.0,
+        "ki": 2.48,
+        "kg": 0.00268
+      },
+      "gauges": {
+        "talo2": {
+          "calibration": {
+            "simulated": {
+              "am": 0.5652276333459322,
+              "nse": 0.4360461408086572,
+              "nse_high": 0.4455449374810513,
+              "log_nse": 0.4069841258397495,
+              "rmod": 0.44672150413641626,
+              "pbias": 18.70847449072771,
+              "category": "good",
+              "coverage": 0.9914993153811045
+            },
+            "published": {
+              "am": 0.87,
+              "category": "excellent"
+            }
+          },
+          "validation": {
+            "simulated": {
+              "am": 0.5339486725402243,
+              "nse": 0.40282074750104513,
+              "nse_high": 0.4799560512440033,
+              "log_nse": -0.0751591801333007,
+              "rmod": 0.4809663753816956,
+              "pbias": 28.194110526206796,
+              "category": "poor",
+              "coverage": 0.9950091261692905
+            },
+            "published": {
+              "am": 0.74,
+              "category": "very good"
+            }
+          }
+        },
+        "wtto2": {
+          "calibration": {
+            "simulated": {
+              "am": 0.4771390586593987,
+              "nse": 0.3008238712909457,
+              "nse_high": 0.2970575535302987,
+              "log_nse": 0.23948781683053422,
+              "rmod": 0.3404171691595269,
+              "pbias": 20.98238644722766,
+              "category": "poor",
+              "coverage": 0.9877339114559562
+            },
+            "published": {
+              "am": 0.83,
+              "category": "very good"
+            }
+          },
+          "validation": {
+            "simulated": {
+              "am": 0.4378890682308214,
+              "nse": 0.2634098839577278,
+              "nse_high": 0.35512218187493716,
+              "log_nse": -0.302047252380782,
+              "rmod": 0.4105231832242331,
+              "pbias": 36.02658624894965,
+              "category": "poor",
+              "coverage": 0.9888774811772758
+            },
+            "published": {
+              "am": 0.72,
+              "category": "very good"
+            }
+          }
+        },
+        "sloa4": {
+          "calibration": {
+            "simulated": {
+              "am": 0.4544698341893521,
+              "nse": 0.26103259489248665,
+              "nse_high": 0.2440312984887414,
+              "log_nse": 0.16714677561696734,
+              "rmod": 0.27403640220629444,
+              "pbias": 17.165949453072493,
+              "category": "poor",
+              "coverage": 0.9850905218317358
+            },
+            "published": {
+              "am": 0.78,
+              "category": "very good"
+            }
+          },
+          "validation": {
+            "simulated": {
+              "am": 0.37171396762586045,
+              "nse": 0.18441651311345852,
+              "nse_high": 0.22647183983583652,
+              "log_nse": -0.4142138410702789,
+              "rmod": 0.293533596705537,
+              "pbias": 36.28082069414142,
+              "category": "very poor",
+              "coverage": 0.9923283139402236
+            },
+            "published": {
+              "am": 0.57,
+              "category": "good"
+            }
+          }
+        },
+        "savoy": {
+          "calibration": {
+            "simulated": {
+              "am": 0.35794265823604104,
+              "nse": 0.1385326847916325,
+              "nse_high": 0.09504689045694881,
+              "log_nse": 0.3781830622773643,
+              "rmod": 0.166348503426042,
+              "pbias": 23.105321350955126,
+              "category": "very poor",
+              "coverage": 0.9754107713372889
+            },
+            "published": {
+              "am": 0.76,
+              "category": "very good"
+            }
+          },
+          "validation": {
+            "simulated": {
+              "am": 0.26260628184700024,
+              "nse": 0.11725692741804594,
+              "nse_high": 0.11101639622749804,
+              "log_nse": 0.16524401680123668,
+              "rmod": 0.1571089443110261,
+              "pbias": 48.65470261880714,
+              "category": "very poor",
+              "coverage": 0.9862537075062743
+            },
+            "published": {
+              "am": 0.54,
+              "category": "poor"
+            }
+          }
+        },
+        "elmsp": {
+          "calibration": {
+            "simulated": {
+              "am": 0.4418509078491994,
+              "nse": 0.22073826449100897,
+              "nse_high": 0.15487845926193766,
+              "log_nse": 0.14695950563384375,
+              "rmod": 0.24042635205299384,
+              "pbias": 13.561189299640464,
+              "category": "poor",
+              "coverage": 0.9613000152137532
+            },
+            "published": {
+              "am": 0.66,
+              "category": "good"
+            }
+          },
+          "validation": {
+            "simulated": {
+              "am": 0.44559165188770405,
+              "nse": 0.15077501517841563,
+              "nse_high": 0.0710772657662786,
+              "log_nse": -0.7255646103784252,
+              "rmod": 0.19644745079270207,
+              "pbias": 1.044751030800549,
+              "category": "poor",
+              "coverage": 0.9594170659365732
+            },
+            "published": {
+              "am": 0.36,
+              "category": "very poor"
+            }
+          }
+        },
+        "caves": {
+          "calibration": {
+            "simulated": null,
+            "published": {
+              "am": 0.64,
+              "category": "good"
+            }
+          },
+          "validation": {
+            "simulated": null,
+            "published": {
+              "am": 0.26,
+              "category": "very poor"
+            }
+          }
+        },
+        "knso2": {
+          "calibration": {
+            "simulated": {
+              "am": 0.3210630354914263,
+              "nse": 0.14186731394939878,
+              "nse_high": 0.08712822096758288,
+              "log_nse": 0.12417150691418266,
+              "rmod": 0.18043280243655774,
+              "pbias": 35.91110099116776,
+              "category": "very poor",
+              "coverage": 0.9924121405750799
+            },
+            "published": {
+              "am": 0.41,
+              "category": "poor"
+            }
+          },
+          "validation": {
+            "simulated": {
+              "am": 0.3950138385817614,
+              "nse": 0.19992044429806877,
+              "nse_high": 0.1605486509944012,
+              "log_nse": -0.801064995021288,
+              "rmod": 0.30903988441417796,
+              "pbias": 32.39188129669625,
+              "category": "very poor",
+              "coverage": 0.9967488021902806
+            },
+            "published": {
+              "am": 0.54,
+              "category": "poor"
+            }
+          }
+        },
+        "sprin": {
+          "calibration": {
+            "simulated": {
+              "am": 0.3651072518917285,
+              "nse": 0.12339645642745967,
+              "nse_high": 0.06567389091722409,
+              "log_nse": -2.2228725578976487,
+              "rmod": 0.14392417747588057,
+              "pbias": 17.199887822815473,
+              "category": "very poor",
+              "coverage": 0.9849954358740302
+            },
+            "published": {
+              "am": 0.42,
+              "category": "poor"
+            }
+          },
+          "validation": {
+            "simulated": {
+              "am": 0.5206364562691296,
+              "nse": 0.31914744856645416,
+              "nse_high": 0.23368869360866207,
+              "log_nse": -0.8946821349410357,
+              "rmod": 0.37011690820623927,
+              "pbias": 12.735498796530486,
+              "category": "poor",
+              "coverage": 0.9782112708190737
+            },
+            "published": {
+              "am": 0.47,
+              "category": "poor"
+            }
+          }
+        },
+        "wsilo": {
+          "calibration": {
+            "simulated": {
+              "am": 0.3152674979050782,
+              "nse": 0.0576959282235342,
+              "nse_high": 0.029277426774936943,
+              "log_nse": 0.0928993077793202,
+              "rmod": 0.05502750179176988,
+              "pbias": 16.692093630006966,
+              "category": "very poor",
+              "coverage": 0.9354176175262437
+            },
+            "published": {
+              "am": 0.38,
+              "category": "very poor"
+            }
+          },
+          "validation": {
+            "simulated": {
+              "am": 0.3966933922702853,
+              "nse": 0.10141693592868539,
+              "nse_high": 0.048573136635081005,
+              "log_nse": -0.39215302168148103,
+              "rmod": 0.09932673421835911,
+              "pbias": -1.0663493336188477,
+              "category": "very poor",
+              "coverage": 0.9778120009126169
+            },
+            "published": {
+              "am": 0.33,
+              "category": "very poor"
+            }
+          }
+        }
+      }
+    }
+  },
+  "drainage_exponent": "table",
+  "periods": {
+    "calibration": [
+      "1996-10-01",
+      "2002-09-30"
+    ],
+    "validation": [
+      "2002-10-01",
+      "2006-09-30"
+    ]
+  },
+  "targets_met": 0,
+  "targets": 2
+}
