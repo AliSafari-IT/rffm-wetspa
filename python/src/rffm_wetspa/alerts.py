@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 from rffm_wetspa.calibration.parameters import ParameterSpec
 from rffm_wetspa.config import WetSpaConfig
-from rffm_wetspa.parameters import BY_NAME
+from rffm_wetspa.parameters import BY_NAME, short
 from rffm_wetspa.runner import ImpossibleFlow
 
 SNOW = ("t0", "k_snow", "k_rain")
@@ -16,13 +16,9 @@ SNOW = ("t0", "k_snow", "k_rain")
 FEWEST_FOR_ADVICE = 3
 
 
-def _num(value: float) -> str:
-    return f"{value:.4g}"
-
-
 def _usual(name: str, dt_hours: int) -> str:
     lower, upper = BY_NAME[name].bounds(dt_hours)
-    return f"{_num(lower)} to {_num(upper)}"
+    return f"{short(lower)} to {short(upper)}"
 
 
 def _outside(name: str, value: float, dt_hours: int) -> bool:
@@ -44,7 +40,7 @@ def used(cfg: WetSpaConfig, name: str) -> bool:
 def values_outside(cfg: WetSpaConfig) -> str | None:
     """Tells which values in the settings of the basin are outside their usual range."""
     found = [
-        f"{name} is {_num(value)} (usual: {_usual(name, cfg.dt_hours)})"
+        f"{name} is {short(value)} (usual: {_usual(name, cfg.dt_hours)})"
         for name in BY_NAME
         if used(cfg, name) and _outside(name, value := getattr(cfg.parameters, name), cfg.dt_hours)
     ]
@@ -56,7 +52,7 @@ def values_outside(cfg: WetSpaConfig) -> str | None:
 def ranges_outside(specs: Sequence[ParameterSpec], dt_hours: int) -> str | None:
     """Tells which chosen ranges of a calibration go beyond the usual range."""
     found = [
-        f"{s.name} from {_num(s.lower)} to {_num(s.upper)} (usual: {_usual(s.name, dt_hours)})"
+        f"{s.name} from {short(s.lower)} to {short(s.upper)} (usual: {_usual(s.name, dt_hours)})"
         for s in specs
         if s.name in BY_NAME
         and (_outside(s.name, s.lower, dt_hours) or _outside(s.name, s.upper, dt_hours))
@@ -117,7 +113,7 @@ class Trials:
     @staticmethod
     def _span(spec: ParameterSpec, runs: Sequence[Mapping[str, float]]) -> str:
         found = [r[spec.name] for r in runs]
-        low, high = _num(min(found)), _num(max(found))
+        low, high = short(min(found)), short(max(found))
         return f"{spec.name} {low}" + ("" if low == high else f" to {high}")
 
     def _advice(self, spec: ParameterSpec) -> str | None:
@@ -129,10 +125,10 @@ class Trials:
         low, high = min(bad), max(bad)
         if high <= 0.5 and any(g > high for g in good):
             there = sum(g <= high for g in good)
-            text = f"{spec.name} above {_num(spec.from_unit(high))}"
+            text = f"{spec.name} above {short(spec.from_unit(high))}"
         elif low >= 0.5 and any(g < low for g in good):
             there = sum(g >= low for g in good)
-            text = f"{spec.name} below {_num(spec.from_unit(low))}"
+            text = f"{spec.name} below {short(spec.from_unit(low))}"
         else:
             return None
         return text if len(bad) > there and math.isfinite(low + high) else None

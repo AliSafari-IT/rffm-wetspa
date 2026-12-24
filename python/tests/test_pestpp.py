@@ -64,7 +64,7 @@ def test_setup_writes_a_valid_pest_problem(tmp_path, twin):
     assert pst.npar_adj == 3 and pst.nobs == setup.n_obs > 100
     par = pst.parameter_data
     assert par.loc["kg", "partrans"] == "log" and par.loc["k_ep", "partrans"] == "none"
-    assert par.loc["ki", "parubnd"] == 20.0
+    assert par.loc["ki", "parubnd"] == 100.0
     # the model command (as PEST++ runs it) reproduces the observations at the truth
     (setup.directory / "params.txt").write_text("".join(f"{k} {v}\n" for k, v in TRUTH.items()))
     subprocess.run(pst.model_command[0].split(), cwd=setup.directory, check=True)

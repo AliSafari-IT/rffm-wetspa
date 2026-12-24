@@ -32,7 +32,7 @@ def test_only_values_that_are_used_are_looked_at(basin):
     # Snow is switched off, k_ss below 0 means a map, and m7 needs another runoff scheme.
     assert values_outside(_config(basin, k_rain=-1, t0=-9, k_ss=-1, m7=99)) is None
     text = values_outside(_config(basin, g_max=5, k_run=30))
-    assert "k_run is 30 (usual: 1 to 25)" in text and "g_max is 5 (usual: 50 to 500)" in text
+    assert "k_run is 30 (usual: 1 to 8)" in text and "g_max is 5 (usual: 50 to 2000)" in text
 
 
 def test_the_usual_range_follows_the_time_step(basin):
@@ -49,10 +49,11 @@ def test_the_input_check_tells_about_it(basin):
 
 
 def test_a_chosen_range_beyond_the_usual_one_is_named():
-    inside, wide = ParameterSpec("k_run", 1, 25), ParameterSpec("g_max", 1, 500)
+    inside, wide = ParameterSpec("k_run", 1, 8), ParameterSpec("g_max", 1, 500)
     assert ranges_outside([inside], 24) is None
+    assert "g_max from 1 to 500 (usual: 50 to 300)" in ranges_outside([wide], 1)
     text = ranges_outside([inside, wide], 24)
-    assert "g_max from 1 to 500 (usual: 50 to 500)" in text and "k_run" not in text
+    assert "g_max from 1 to 500 (usual: 50 to 2000)" in text and "k_run" not in text
 
 
 SPECS = [ParameterSpec("g_max", 0, 100), ParameterSpec("ki", 0, 10)]

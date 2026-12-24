@@ -50,23 +50,23 @@ executable. Relative paths in a JSON file are relative to that file.
 A-priori values, ranges per time step and the parameters calibrated by default are in
 [parameterization.md](parameterization.md) (source: `rffm_wetspa.parameters`).
 
-| Name | Unit | Meaning | Typical range |
-|---|---|---|---|
-| `ki` | - | Interflow scaling factor | 0.5 – 20 |
-| `kg` | 1/step | Groundwater recession coefficient | 1e-4 – 0.2 (daily) |
-| `k_ss` | - | Initial soil moisture / field capacity; < 0 uses `moisture.asc` | 0.5 – 1.2 |
-| `k_ep` | - | PET correction factor | 0.75 – 1.5 |
-| `g0` | mm | Initial groundwater storage | 0 – 200 |
-| `g_max` | mm | Maximum groundwater storage | 50 – 500 |
-| `t0` | °C | Snowmelt threshold temperature | -2 – 2 |
-| `k_snow` | mm/°C/day | Degree-day coefficient; < 0 disables snow | 1 – 6 |
-| `k_rain` | 1/°C/day | Rain-on-snow melt coefficient | 0 – 0.05 |
-| `k_run` | - | Runoff exponent at low rainfall intensity | 1 – 25 |
-| `p_max` | mm/step | Intensity at which the exponent reaches 1 | 10 – 500 |
-| `gws_exp` | - | Groundwater outflow exponent (1 = linear reservoir) | 1 – 2 |
-| `m7` | mm | CPe threshold, `antecedent` scheme only (required there) | 1 – 5 |
-| `m8` | mm/h | Rainfall-intensity scaling, `antecedent` scheme only (required there) | 0.02 – 500 |
-| `cpe_reset_hours` | h | CPe is emptied after this many hours without rain | 24 (default) |
+| Name | Unit | Meaning | Typical range (daily step) | Hourly step, where it differs |
+|---|---|---|---|---|
+| `ki` | - | Interflow scaling factor | 0.5 – 100 | 0.1 – 25 |
+| `kg` | 1/step | Groundwater recession coefficient | 0.0001 – 0.1 | 0.000001 – 0.01 |
+| `k_ss` | - | Initial soil moisture / field capacity; < 0 uses `moisture.asc` | 0.5 – 1.2 | |
+| `k_ep` | - | PET correction factor | 0.5 – 1.5 | 0.75 – 1.25 |
+| `g0` | mm | Initial groundwater storage | 0 – 200 | |
+| `g_max` | mm | Maximum groundwater storage | 50 – 2000 | 50 – 300 |
+| `t0` | °C | Snowmelt threshold temperature | -2 – 2 | |
+| `k_snow` | mm/°C/day | Degree-day coefficient; < 0 disables snow | 1 – 6 | |
+| `k_rain` | 1/°C/day | Rain-on-snow melt coefficient | 0 – 0.05 | |
+| `k_run` | - | Runoff exponent at low rainfall intensity | 1 – 8 | 1 – 25 |
+| `p_max` | mm/step | Intensity at which the exponent reaches 1 | 10 – 500 | 10 – 200 |
+| `gws_exp` | - | Groundwater outflow exponent (1 = linear reservoir) | 1 – 2 | |
+| `m7` | mm | CPe threshold, `antecedent` scheme only (required there) | 1 – 5 | |
+| `m8` | mm/h | Rainfall-intensity scaling, `antecedent` scheme only (required there) | 0.02 – 500 | |
+| `cpe_reset_hours` | h | CPe is emptied after this many hours without rain | 24 (default) | |
 
 ## Grids
 
@@ -233,7 +233,7 @@ only with `--monthly`. Exit code 0 means that the check was done, also when it f
 | `created`, `generator` | UTC time and package version |
 | `basin` | `name`, `start`, `end`, `steps`, `dt_hours`, `stations` (number per variable), `gridded` (variables given as grids), `measured_flow`, `gauges` (names), `temperature`, `snow`, and `grid`: `rows`, `columns`, `cell_size_m`, `cells`, `subbasins`, `area_km2` |
 | `model` | `semi` or `distributed`, from the configuration |
-| `parameters` | List of `name`, `unit`, `meaning`, `value` (in the configuration), `lower`, `upper`, `log` and `calibrated` (part of the six that are calibrated by default) |
+| `parameters` | List of `name`, `unit`, `meaning`, `value` (in the configuration), `lower`, `upper` (suggested range for the time step of the basin), `range_source` (where that range comes from, in words), `log` and `calibrated` (part of the six that are calibrated by default) |
 | `findings` | List, errors first: `severity` (`error` or `warning`), `code`, `message`, `table` (`precipitation`, `evaporation`, `temperature`, `flow` or null for grids), `station` (from 1, or null), `start`, `end` |
 | `fingerprint` | SHA-256 over the contents and names of all input files and the settings. It changes when the data change, not when the folder moves |
 | `monthly` | null without `--monthly`, else `months` (`YYYY-MM`), `precipitation_mm` and `evaporation_mm` (monthly totals, plain mean of the stations) and `flow_m3s` (monthly mean). A month with less than 80 % of its values is null; a variable given as grids is null as a whole |

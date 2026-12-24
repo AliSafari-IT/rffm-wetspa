@@ -84,7 +84,7 @@ def parameter_specs(
 ) -> list[ParameterSpec]:
     """Specs for `names` from :func:`default_ranges`, with optional bound overrides.
 
-    `dt_hours` is the model step: ranges per step (``kg``) are converted to it.
+    `dt_hours` is the model step: hourly and daily models have their own ranges.
 
     With `initial` (e.g. the parameters of the configuration being calibrated) each spec
     starts from that value when it lies inside the range.
