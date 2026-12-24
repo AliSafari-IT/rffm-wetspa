@@ -43,13 +43,11 @@ PBIAS and RMSE:
   (McCuen & Snyder);
 * `nse_high` (NSH), Nash–Sutcliffe weighted by (Qo + Q̄o), which stresses peaks;
 * `am` = (rmod + NS + 1 − |MB|) / 3, with the categories from [J1]:
-  excellent ≥ 0.85, very good 0.70–0.85, good 0.55–0.70, poor 0.40–0.55, very poor < 0.40
-  (a limit belongs to the higher category);
+  excellent > 0.85, very good 0.70–0.85, good 0.55–0.70, poor 0.40–0.55, very poor < 0.40;
 * `durbin_watson` for the residuals: about 2 when they are uncorrelated.
 
 The platform should use AM and its categories as the headline score in reports and in the
-UI, with NSH and NSL next to it for flood and low-flow use. The limits a model must reach
-are in [acceptance-criteria.md](acceptance-criteria.md).
+UI, with NSH and NSL next to it for flood and low-flow use.
 
 ## 2. Outputs at several gauges (done)
 

@@ -30,7 +30,7 @@ All methods search each parameter scaled to [0, 1] within its bounds, on a log s
 |---|---|---|
 | `sse` | Σ (Qo − Qs)², PEST's default | yes |
 | `nse` | 1 − NSE (same optimum as `sse`) | yes |
-| `log_nse` | 1 − NSE of log flows (low flows), 1/100 of the mean observed flow added to every flow | no |
+| `log_nse` | 1 − NSE of log flows (low flows) | no |
 | `kge` | 1 − KGE | no |
 | `am` | 1 − aggregated measure AM (Safari et al., 2012) | no |
 | `boxcox` | Σ η², η the Box-Cox transformed residuals | yes |
