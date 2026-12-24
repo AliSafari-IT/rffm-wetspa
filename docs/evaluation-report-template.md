@@ -3,7 +3,7 @@
      reason where a value is missing; never leave out a gauge or an event that failed. -->
 # Evaluation of <basin or testbed>: <flood forecasting | water balance>
 
-**Verdict: <accepted | accepted with restrictions | not accepted> for <use>.**
+**Verdict: <accepted | accepted with restrictions | provisionally accepted, event checks pending | not accepted> for <use>.**
 <One sentence: which rule decided it, with its value and limit.>
 <If restricted: gauges or flow ranges that must not be used.>
 
@@ -40,16 +40,17 @@ Keep only the rows of the use being judged. "Result" is the worst parent gauge.
 | Parent NSL | calibration | ≥ 0.50 (balance) | <...> | <yes/no> |
 | Events with peak error within ±20 % | both | ≥ 70 % (flood) | <n of N> | <yes/no> |
 | Events with peak time error within ±3 h | both | ≥ 70 % (flood) | <n of N> | <yes/no> |
-| Interior gauges with AM ≥ 0.40, all basins together | each | ≥ two thirds | <n of N> | <yes/no/none> |
+| Interior gauges with AM ≥ 0.40, all basins together | each | ≥ two thirds | <n of N> | <yes/no/not assessed> |
 
 ## 3. Scores per gauge
 
-One row per gauge and period, parent first, then interior gauges by decreasing area.
+One row per parent basin, gauge and period, parent gauge first, then interior gauges by
+decreasing area. A gauge that lies in two parent basins gets rows under both.
 
-| Gauge | Role | Area (km²) | Period | Observed (%) | AM | Category | NSE | NSH | NSL | KGE | PBIAS (%) | Use allowed? |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| <name> | parent | <...> | calibration | <...> | <...> | <...> | <...> | <...> | <...> | <...> | <...> | <yes/no> |
-| <name> | interior | <...> | validation | <...> | <...> | <...> | <...> | <...> | <...> | <...> | <...> | <yes/no> |
+| Parent basin | Gauge | Role | Area (km²) | Period | Observed (%) | AM | Category | NSE | NSH | NSL | KGE | PBIAS (%) | Use allowed? |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| <basin> | <name> | parent | <...> | calibration | <...> | <...> | <...> | <...> | <...> | <...> | <...> | <...> | <yes/no> |
+| <basin> | <name> | interior | <...> | validation | <...> | <...> | <...> | <...> | <...> | <...> | <...> | <...> | <yes/no> |
 
 PBIAS is positive when the model gives too much water. Gauges observed in less than half of
 the period are listed as "not scored".

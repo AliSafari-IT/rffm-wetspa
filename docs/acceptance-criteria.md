@@ -32,7 +32,7 @@ accepted for floods only provisionally.
 
 In each period at least two thirds of the scored interior gauges reach AM 0.40, counted over
 all basins of the evaluation together. Any gauge below 0.40 is named in the report and its
-flows are not used. Without interior gauges the rule does not apply.
+flows are not used. A period without any scored interior gauge is "not assessed".
 
 This is an **own choice**, set at the level of the published model, not an independent
 standard. In Tables 7 and 8 of [3], 14 of 15 interior results reach 0.40 in calibration and
