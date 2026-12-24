@@ -40,7 +40,7 @@ Keep only the rows of the use being judged. "Result" is the worst parent gauge.
 | Parent NSL | calibration | ≥ 0.50 (balance) | <...> | <yes/no> |
 | Events with peak error within ±20 % | both | ≥ 70 % (flood) | <n of N> | <yes/no> |
 | Events with peak time error within ±3 h | both | ≥ 70 % (flood) | <n of N> | <yes/no> |
-| Interior gauges with AM ≥ 0.40 | each | ≥ 2 of 3 | <n of N> | <yes/no/none> |
+| Interior gauges with AM ≥ 0.40, all basins together | each | ≥ two thirds | <n of N> | <yes/no/none> |
 
 ## 3. Scores per gauge
 
