@@ -46,6 +46,9 @@ jobs:
           tar -xJf testbasins/dmip2/${{ matrix.basin }}.tar.xz -C /tmp/testbed
           rffm-wetspa dmip2 /tmp/testbed --model ${{ matrix.model }} -o report \
             --baseline testbasins/dmip2/baseline-${{ matrix.basin }}-${{ matrix.model }}.json --tolerance 1e-4
+      - name: Print the scores (the new baseline after a deliberate model change)
+        if: always()
+        run: cat report/testbed.json
       - name: Keep the report page
         if: always()
         uses: actions/upload-artifact@v4

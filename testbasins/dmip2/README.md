@@ -31,6 +31,8 @@ for b in talo2 sloa4 eldo2 tifm7 bluo2; do
 done
 ```
 
+Each job of the workflow also prints its `testbed.json`, which is the new baseline file.
+
 All inputs are public: NOAA AORC v1.1 precipitation, USGS NWIS discharge and 3DEP
 elevation, STATSGO soil texture and mean monthly evaporation from the DMIP2 pages, and ESA
 WorldCover 2021 (© ESA WorldCover project, contains modified Copernicus Sentinel data,
