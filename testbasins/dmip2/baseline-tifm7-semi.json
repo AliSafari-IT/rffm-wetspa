@@ -1,0 +1,108 @@
+{
+  "schema": 1,
+  "model": "semi",
+  "doi": "10.2166/hydro.2013.216",
+  "basins": {
+    "tifm7": {
+      "name": "Elk River at Tiff City",
+      "parameters": {
+        "k_run": 15.79,
+        "p_max": 291.6,
+        "k_ep": 0.839,
+        "g_max": 17.0,
+        "ki": 3.54,
+        "kg": 0.00012
+      },
+      "gauges": {
+        "tifm7": {
+          "calibration": {
+            "simulated": {
+              "am": 0.3227734671154223,
+              "nse": 0.29576886856565276,
+              "nse_high": 0.2608331699900325,
+              "log_nse": -4.258603271060155,
+              "rmod": 0.2534346768144842,
+              "pbias": -58.08831440338701,
+              "category": "very poor",
+              "coverage": 0.962136771641564
+            },
+            "published": {
+              "am": 0.63,
+              "category": "good"
+            }
+          },
+          "validation": {
+            "simulated": {
+              "am": 0.34820030138096536,
+              "nse": 0.3640061006001343,
+              "nse_high": 0.3187277202938662,
+              "log_nse": -9.818318514678861,
+              "rmod": 0.2676514165711416,
+              "pbias": -58.705661302838,
+              "category": "very poor",
+              "coverage": 0.9841147615788273
+            },
+            "published": {
+              "am": 0.54,
+              "category": "poor"
+            }
+          }
+        },
+        "powel": {
+          "calibration": {
+            "simulated": null,
+            "published": {
+              "am": 0.53,
+              "category": "poor"
+            }
+          },
+          "validation": {
+            "simulated": {
+              "am": 0.37635454408767893,
+              "nse": 0.3408628683455943,
+              "nse_high": 0.2664794146569154,
+              "log_nse": -10.951699561907358,
+              "rmod": 0.2739656985638817,
+              "pbias": -48.576493464643924,
+              "category": "very poor",
+              "coverage": 0.9820898927675108
+            },
+            "published": {
+              "am": 0.49,
+              "category": "poor"
+            }
+          }
+        },
+        "lanag": {
+          "calibration": {
+            "simulated": null,
+            "published": {
+              "am": 0.43,
+              "category": "poor"
+            }
+          },
+          "validation": {
+            "simulated": null,
+            "published": {
+              "am": 0.64,
+              "category": "good"
+            }
+          }
+        }
+      }
+    }
+  },
+  "drainage_exponent": "table",
+  "periods": {
+    "calibration": [
+      "1996-10-01",
+      "2002-09-30"
+    ],
+    "validation": [
+      "2002-10-01",
+      "2006-09-30"
+    ]
+  },
+  "targets_met": 0,
+  "targets": 2
+}

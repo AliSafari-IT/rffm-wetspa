@@ -1,18 +1,34 @@
-# DMIP2 test basin for the scheduled regression
+# DMIP2 test basins for the scheduled regression
 
-`eldo2.tar.xz` is the Baron Fork at Eldon, Oklahoma (808 km², 100 m cells, hourly from
-1995-10-01 to 2006-09-30, interior gauges Dutch Mills and Peacheater Creek), packaged for
-the model by rffm-data-pipeline (`rffm-maps dmip2 project`, `prepare`, `forcing`,
-`package`; see its `docs/dmip2.md`). The temperature table is left out: snow is off.
+The five parent basins of DMIP2 Oklahoma, 100 m cells, hourly from 1995-10-01 to 2006-09-30,
+with their interior gauges:
 
-The weekly workflow [`dmip2.yml`](../../.github/workflows/dmip2.yml) runs it with the
-published WetSpa parameters and compares the scores with `baseline-semi.json` and
-`baseline-distributed.json`. A deliberate model change updates them:
+| File | Basin | Interior gauges |
+|---|---|---|
+| `talo2.tar.xz` | Illinois River at Tahlequah | `wtto2`, `sloa4`, `savoy`, `elmsp`, `caves`, `knso2`, `sprin`, `wsilo` |
+| `sloa4.tar.xz` | Illinois River at Siloam Springs | `savoy`, `elmsp`, `caves` |
+| `eldo2.tar.xz` | Baron Fork River at Eldon | `dutch`, `peach` |
+| `tifm7.tar.xz` | Elk River at Tiff City | `powel`, `lanag` |
+| `bluo2.tar.xz` | Blue River at Blue | `connr` |
+
+They are packaged for the model by rffm-data-pipeline (`rffm-maps dmip2 project`, `prepare`,
+`forcing`, `package`; see its `docs/dmip2.md`). The temperature table is left out: snow is
+off. To save space, all basins except Eldon also leave out the initial moisture grid, which
+these runs do not read, and have grid values rounded to four significant digits.
+
+The weekly workflow [`dmip2.yml`](../../.github/workflows/dmip2.yml) runs every basin with the
+published WetSpa parameters and both models, and compares the scores with
+`baseline-<basin>-<model>.json`. A deliberate model change updates them:
 
 ```bash
-mkdir -p /tmp/testbed && tar -xJf testbasins/dmip2/eldo2.tar.xz -C /tmp/testbed
-rffm-wetspa dmip2 /tmp/testbed --model semi --save-baseline testbasins/dmip2/baseline-semi.json
-rffm-wetspa dmip2 /tmp/testbed --save-baseline testbasins/dmip2/baseline-distributed.json
+mkdir -p /tmp/testbed
+for b in talo2 sloa4 eldo2 tifm7 bluo2; do
+  tar -xJf testbasins/dmip2/$b.tar.xz -C /tmp/testbed
+  for m in semi distributed; do
+    rffm-wetspa dmip2 /tmp/testbed --basin $b --model $m -o /tmp/testbed/report/$b-$m \
+      --save-baseline testbasins/dmip2/baseline-$b-$m.json
+  done
+done
 ```
 
 All inputs are public: NOAA AORC v1.1 precipitation, USGS NWIS discharge and 3DEP
