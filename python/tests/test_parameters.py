@@ -12,8 +12,10 @@ from rffm_wetspa.parameters import (
     BY_NAME,
     CALIBRATED,
     GLOBAL_PARAMETERS,
+    NO_SOURCE,
     a_priori,
     markdown_table,
+    short,
 )
 
 DOCS = Path(__file__).resolve().parents[2] / "docs"
@@ -34,33 +36,73 @@ def test_a_priori_values_lie_in_their_ranges():
     for p in GLOBAL_PARAMETERS:
         if p.a_priori is None or p.name == "k_snow":  # k_snow < 0 switches snow off
             continue
-        for dt in (1, 24):
+        for dt in (1, 3, 6, 12, 24, 48):
             lo, hi = p.bounds(dt)
             assert lo <= p.value(dt) <= hi, (p.name, dt)
 
 
-def test_recession_coefficient_is_converted_to_the_step():
-    kg = BY_NAME["kg"]
-    hourly = kg.value(1)
-    assert 1 - (1 - hourly) ** 24 == pytest.approx(0.01)
-    lo, hi = kg.bounds(1)
-    assert hi == pytest.approx(0.0093, abs=1e-4)  # about the 0.01 1/h of the thesis
-    assert kg.bounds(48)[1] == pytest.approx(1 - 0.8**2)
-    assert a_priori(1)["kg"] == pytest.approx(hourly)
-    assert a_priori(1)["ki"] == a_priori(24)["ki"]  # other parameters do not depend on dt
+def test_ranges_of_an_hourly_and_a_daily_step():
+    def ranges(dt):
+        return {name: BY_NAME[name].bounds(dt) for name in CALIBRATED}
+
+    assert ranges(1) == {
+        "k_run": (1, 25),
+        "p_max": (10, 200),
+        "k_ep": (0.75, 1.25),
+        "g_max": (50, 300),
+        "ki": (0.1, 25),
+        "kg": (0.000001, 0.01),
+    }
+    assert ranges(24) == {
+        "k_run": (1, 8),
+        "p_max": (10, 500),
+        "k_ep": (0.5, 1.5),
+        "g_max": (50, 2000),
+        "ki": (0.5, 100),
+        "kg": (0.0001, 0.1),
+    }
+
+
+def test_other_steps_have_no_source_of_their_own():
+    six = {name: BY_NAME[name].bounds(6) for name in CALIBRATED}
+    assert six["k_run"] == (1, 25) and six["p_max"] == (10, 500)
+    assert six["kg"] == pytest.approx((0.000006, 0.05852))
+    assert BY_NAME["k_run"].bounds(48) == (1, 8)
+    assert BY_NAME["kg"].bounds(48)[1] == pytest.approx(1 - 0.9**2)
+    for name in CALIBRATED:
+        sources = [BY_NAME[name].range_source(dt) for dt in (1, 6, 24, 48)]
+        assert "Safari (2012), Table 4.2" in sources[0]
+        assert sources[1] == sources[3] == NO_SOURCE and sources[2] not in ("", NO_SOURCE)
+
+
+def test_small_numbers_are_written_out():
+    assert [short(v) for v in (1e-6, 0.00041868, 0.25, 500.0)] == [
+        "0.000001",
+        "0.0004187",
+        "0.25",
+        "500",
+    ]
+
+
+def test_a_priori_values_per_step():
+    hourly = a_priori(1)
+    assert 1 - (1 - hourly["kg"]) ** 24 == pytest.approx(0.01)
+    assert hourly["g_max"] == 250 and a_priori(24)["g_max"] == 400
+    assert hourly["ki"] == a_priori(24)["ki"]  # other parameters do not depend on dt
 
 
 def test_calibrated_parameters_are_the_thesis_six():
     assert CALIBRATED == DEFAULT_PARAMETERS == ("k_run", "p_max", "k_ep", "g_max", "ki", "kg")
-    assert DEFAULT_RANGES["k_run"].upper == 25.0  # includes the DMIP2 optimum m1 = 7.95
+    assert DEFAULT_RANGES["k_run"].upper == 8.0
     specs = {s.name: s for s in parameter_specs(["kg", "ki"], dt_hours=1)}
-    assert specs["kg"].upper == pytest.approx(BY_NAME["kg"].bounds(1)[1])
-    assert specs["kg"].log and specs["ki"].upper == 20.0
+    assert specs["kg"].upper == 0.01 and specs["kg"].log and specs["ki"].upper == 25.0
+    chosen = parameter_specs(["ki"], {"ki": (2.0, 30.0)}, dt_hours=1)[0]
+    assert (chosen.lower, chosen.upper) == (2.0, 30.0)  # the user's own range wins
 
 
-def test_docs_table_matches_the_registry():
+def test_docs_tables_match_the_registry():
     text = (DOCS / "parameterization.md").read_text()
-    assert markdown_table(24) in text
+    assert markdown_table(24) in text and markdown_table(1) in text
 
 
 def test_cli_parameters(capsys):

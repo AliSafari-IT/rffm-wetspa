@@ -70,7 +70,8 @@ def test_a_clean_basin_has_no_findings(basin):
     assert facts["stations"]["precipitation"] == 2 and facts["measured_flow"]
     assert facts["grid"]["cells"] > 0 and facts["grid"]["subbasins"] > 1
     ranges = {p["name"]: p for p in data["parameters"]}
-    assert (ranges["k_run"]["lower"], ranges["k_run"]["upper"]) == (1.0, 25.0)
+    assert (ranges["k_run"]["lower"], ranges["k_run"]["upper"]) == (1.0, 8.0)
+    assert "Neka" in ranges["k_run"]["range_source"]
     assert ranges["k_run"]["value"] == WetSpaConfig.load(basin.config).parameters.k_run
     assert sum(p["calibrated"] for p in data["parameters"]) == 6
 

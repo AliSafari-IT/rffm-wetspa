@@ -577,6 +577,7 @@ def _parameters(config: WetSpaConfig) -> list[dict[str, Any]]:
                 "value": value,
                 "lower": lower,
                 "upper": upper,
+                "range_source": p.range_source(config.dt_hours),
                 "log": p.log,
                 "calibrated": p.calibrated,
             }

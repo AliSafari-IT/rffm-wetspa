@@ -54,22 +54,41 @@ prints the table below for any step; `--json` prints the a-priori values as a
 
 For a daily step:
 
-| Name | Symbol | Unit | Meaning | A priori | Range | Calibrated |
-|---|---|---|---|---|---|---|
-| `ki` | m5 | - | Interflow scaling factor | 1 | 0.5 – 20 (log) | yes |
-| `kg` | m6 | 1/step | Groundwater recession coefficient | 0.01 | 0.0001 – 0.2 (log) | yes |
-| `k_ss` |  | - | Initial soil moisture / field capacity; < 0 uses moisture.asc | 1 | 0.5 – 1.2 |  |
-| `k_ep` | m3 | - | PET correction factor | 1 | 0.75 – 1.5 | yes |
-| `g0` |  | mm | Initial groundwater storage | 10 | 0 – 200 |  |
-| `g_max` | m4 | mm | Maximum groundwater storage | 400 | 50 – 500 | yes |
-| `t0` |  | °C | Snowmelt threshold temperature | 0 | -2 – 2 |  |
-| `k_snow` |  | mm/°C/day | Degree-day coefficient; < 0 disables snow | -1 | 1 – 6 |  |
-| `k_rain` |  | 1/°C/day | Rain-on-snow melt coefficient | 0 | 0 – 0.05 |  |
-| `k_run` | m1 | - | Runoff exponent at low rainfall intensity | 1 | 1 – 25 | yes |
-| `p_max` | m2 | mm/step | Rainfall intensity at which the exponent reaches 1 | 100 | 10 – 500 (log) | yes |
-| `gws_exp` |  | - | Groundwater outflow exponent (1 = linear reservoir) | 1 | 1 – 2 |  |
-| `m7` |  | mm | CPe threshold, `antecedent` runoff scheme | – | 1 – 5 |  |
-| `m8` |  | mm/h | Rainfall-intensity scaling, `antecedent` runoff scheme | – | 0.02 – 500 (log) |  |
+| Name | Symbol | Unit | Meaning | A priori | Range | Calibrated | Source of the range |
+|---|---|---|---|---|---|---|---|
+| `ki` | m5 | - | Interflow scaling factor | 1 | 0.5 – 100 (log) | yes | Set for RFFM |
+| `kg` | m6 | 1/step | Groundwater recession coefficient | 0.01 | 0.0001 – 0.1 (log) | yes | Set for RFFM |
+| `k_ss` |  | - | Initial soil moisture / field capacity; < 0 uses moisture.asc | 1 | 0.5 – 1.2 |  | io-spec |
+| `k_ep` | m3 | - | PET correction factor | 1 | 0.5 – 1.5 | yes | Set for RFFM, within the 0 to 2 of Shafii and De Smedt (2009), Table 1 |
+| `g0` |  | mm | Initial groundwater storage | 10 | 0 – 200 |  | io-spec |
+| `g_max` | m4 | mm | Maximum groundwater storage | 400 | 50 – 2000 | yes | Highest value: Shafii and De Smedt (2009), Table 1. Lowest value: set for RFFM |
+| `t0` |  | °C | Snowmelt threshold temperature | 0 | -2 – 2 |  | io-spec |
+| `k_snow` |  | mm/°C/day | Degree-day coefficient; < 0 disables snow | -1 | 1 – 6 |  | io-spec |
+| `k_rain` |  | 1/°C/day | Rain-on-snow melt coefficient | 0 | 0 – 0.05 |  | io-spec |
+| `k_run` | m1 | - | Runoff exponent at low rainfall intensity | 1 | 1 – 8 | yes | Highest value: daily WetSpa study of the Neka basin (InTech, chapter 38558). Lowest value: no effect of rainfall intensity |
+| `p_max` | m2 | mm/step | Rainfall intensity at which the exponent reaches 1 | 100 | 10 – 500 (log) | yes | Highest value: Shafii and De Smedt (2009), Table 1. Lowest value: set for RFFM |
+| `gws_exp` |  | - | Groundwater outflow exponent (1 = linear reservoir) | 1 | 1 – 2 |  | io-spec |
+| `m7` |  | mm | CPe threshold, `antecedent` runoff scheme | – | 1 – 5 |  | thesis Eq. 4.14 |
+| `m8` |  | mm/h | Rainfall-intensity scaling, `antecedent` runoff scheme | – | 0.02 – 500 (log) |  | thesis Eq. 4.14 |
+
+For an hourly step:
+
+| Name | Symbol | Unit | Meaning | A priori | Range | Calibrated | Source of the range |
+|---|---|---|---|---|---|---|---|
+| `ki` | m5 | - | Interflow scaling factor | 1 | 0.1 – 25 (log) | yes | Set for RFFM, wider than the 1 to 20 of Safari (2012), Table 4.2; Safari and De Smedt (2015), Table 3 |
+| `kg` | m6 | 1/step | Groundwater recession coefficient | 0.0004187 | 0.000001 – 0.01 (log) | yes | Highest value: Safari (2012), Table 4.2; Safari and De Smedt (2015), Table 3. Lowest value: set for RFFM |
+| `k_ss` |  | - | Initial soil moisture / field capacity; < 0 uses moisture.asc | 1 | 0.5 – 1.2 |  | io-spec |
+| `k_ep` | m3 | - | PET correction factor | 1 | 0.75 – 1.25 | yes | Safari (2012), Table 4.2; Safari and De Smedt (2015), Table 3 |
+| `g0` |  | mm | Initial groundwater storage | 10 | 0 – 200 |  | io-spec |
+| `g_max` | m4 | mm | Maximum groundwater storage | 250 | 50 – 300 | yes | Safari (2012), Table 4.2; Safari and De Smedt (2015), Table 3 |
+| `t0` |  | °C | Snowmelt threshold temperature | 0 | -2 – 2 |  | io-spec |
+| `k_snow` |  | mm/°C/day | Degree-day coefficient; < 0 disables snow | -1 | 1 – 6 |  | io-spec |
+| `k_rain` |  | 1/°C/day | Rain-on-snow melt coefficient | 0 | 0 – 0.05 |  | io-spec |
+| `k_run` | m1 | - | Runoff exponent at low rainfall intensity | 1 | 1 – 25 | yes | Safari (2012), Table 4.2; Safari and De Smedt (2015), Table 3 |
+| `p_max` | m2 | mm/step | Rainfall intensity at which the exponent reaches 1 | 100 | 10 – 200 (log) | yes | Safari (2012), Table 4.2; Safari and De Smedt (2015), Table 3 |
+| `gws_exp` |  | - | Groundwater outflow exponent (1 = linear reservoir) | 1 | 1 – 2 |  | io-spec |
+| `m7` |  | mm | CPe threshold, `antecedent` runoff scheme | – | 1 – 5 |  | thesis Eq. 4.14 |
+| `m8` |  | mm/h | Rainfall-intensity scaling, `antecedent` runoff scheme | – | 0.02 – 500 (log) |  | thesis Eq. 4.14 |
 
 * **A priori** is what a run uses when the configuration leaves a parameter out, and
   the first estimate for an ungauged basin. These are WetSpa's neutral values: no
@@ -88,12 +107,28 @@ For a daily step:
 
 ### Time step
 
-Values marked "1/step" or "mm/step" are per model step. Only the recession coefficient
-`kg` is converted automatically: the table gives it per day, and for a step of Δt hours
-it becomes `kg_step = 1 − (1 − kg_day)^(Δt/24)`, exact for a linear reservoir. For an
-hourly model the a-priori `kg` is therefore 0.00042 1/h and its range 4.2·10⁻⁶ – 0.0093
-1/h. `p_max` is compared with the rainfall of one step; its range covers both daily
-models and the 10–200 mm/h of the hourly DMIP2 calibration.
+`kg` and `p_max` are defined per model step, so the same number means something else in a
+daily and in an hourly model. `k_run` and `ki` have no time in their unit, but their fitted
+values differ between hourly and daily studies. `k_ep` and `g_max` do not depend on the
+step: their ranges differ only because the studies used other ranges.
+
+* **Hourly** ranges are the bounds of the Illinois River calibration (Safari, 2012,
+  Table 4.2; Safari & De Smedt, 2015, Table 3), with two wider ones set for RFFM: `ki` 0.1 –
+  25 instead of 1 – 20, and a lowest `kg` of 0.000001 instead of 0.0001. The a-priori `g_max`
+  is 250 mm (Safari, 2012, Table 3.4, uncalibrated), because 400 mm lies above the range.
+* **Daily** ranges take their highest values from Shafii & De Smedt (2009, Hydrology and
+  Earth System Sciences 13, 2137–2149, Table 1; Hornad basin) for `p_max` and `g_max`, and
+  from a study of the Neka basin (InTech, chapter 38558) for `k_run`: Shafii & De Smedt stop
+  at 5, but the Neka study searched up to 8 and found 7.86. The ranges of `ki` and `kg` were
+  set for RFFM; Shafii & De Smedt used 0 – 10 and 0 – 0.05. The range of `k_ep` lies within
+  their 0 – 2. Their lowest values are 0, which a search on the logarithm cannot use, so the
+  lowest values were set for RFFM.
+* **Other steps** have no published ranges. Below 24 hours the hourly ranges are used and
+  above it the daily ones. `kg` is converted exactly for a linear reservoir,
+  `kg_new = 1 − (1 − kg)^(new hours / hours)`, and `p_max` gets the wide 10 – 500.
+
+The defaults of `Parameters` in a configuration are those of a daily step. A configuration
+for another step states its own `kg` and `g_max`, as `rffm-maps package` does.
 
 ### Reference values
 
@@ -103,10 +138,9 @@ De Smedt, 2015, Table 3) found m1 = `k_run` = 7.95, m2 = `p_max` = 23.7 mm/h, m3
 m6 = `kg` = 0.00305 1/h. These values are a useful start for the neighbouring DMIP2
 basins (#10), not for basins in another climate.
 
-The ranges were widened in December 2026 to include these values: `k_run` from 1–5 to
-1–25 (at 25 the actual runoff coefficient is about 0), `ki` up to 20, `k_ep` down to
-0.75 and `kg` up to 0.2 1/day (0.01 1/h). The old range of `k_run` excluded the DMIP2
-optimum.
+The five basins together do not all fit in the hourly ranges: Safari & De Smedt (2014,
+Table 4) found `p_max` = 292 mm/h and `g_max` = 17 mm for the Elk River. Give a wider range
+where a basin needs it.
 
 ## Configuration per basin and scenario
 
